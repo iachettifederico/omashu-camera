@@ -1,6 +1,13 @@
 {
   description = "omashu-camera: GUI virtual webcam with crop, pan and zoom";
 
+  # Offered to `nix run`/`nix build` users of this flake (Nix asks before trusting it).
+  # NixOS installs configure the cache in nix.settings instead (see the README).
+  nixConfig = {
+    extra-substituters = [ "https://omashu-camera.cachix.org" ];
+    extra-trusted-public-keys = [ "omashu-camera.cachix.org-1:XdsFS6nIdz6hieINZhRTfcOwRSN9JulKvHSBlAOuFy0=" ];
+  };
+
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
   outputs = { self, nixpkgs, ... }:
