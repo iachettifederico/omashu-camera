@@ -1,4 +1,5 @@
 pub mod app;
+pub mod crop_edit;
 pub mod device;
 pub mod engine;
 pub mod pipeline;

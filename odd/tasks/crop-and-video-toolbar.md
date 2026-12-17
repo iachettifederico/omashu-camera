@@ -14,7 +14,7 @@ Builds on v1 (odd/tasks/v1-virtual-camera.md): viewport.rs, pipeline.rs, engine.
 
 ## Tasks
 
-- T1 [S1, S3] Crop model and letterboxed rendering: crop rect type, viewport inside the crop, fit-with-bars pixel pipeline; unit tests first. Route: worker. Commit: pending
+- T1 [S1, S3] Crop model and letterboxed rendering: crop rect type, viewport inside the crop, fit-with-bars pixel pipeline; unit tests first. Route: worker. Commit: 7c92691
 - T2 [S2, S4, S5] Floating toolbar and on-video crop editing (handles, move, draw), side panel shows crop; README. Route: worker. Commit: pending
 - T3 [S1-S5] Verify: tests, clippy, ffmpeg frame from /dev/video10 with a crop shows bars; user checks the tools on the video. Route: inline. Commit: pending
 
@@ -23,3 +23,5 @@ Builds on v1 (odd/tasks/v1-virtual-camera.md): viewport.rs, pipeline.rs, engine.
 - L1 (user): "zoom and pan work, now please implement crop. \n\nAlso, I should be able to use any of the tools directly in the video so it's easier to use"
 - L2 (user choice): crop = "Free crop, bars fill the rest"; tools = "Floating toolbar (recommended)".
 - L3 (decision): black bars now, blurred later; "fit/fill" toggle dropped because the bars already mean fit. Revisit if the user asks.
+- L4 (T1 evidence): RED `nix develop -c cargo test` exited 101 for missing crop APIs; GREEN 27 tests passed; `nix develop -c cargo clippy --all-targets` clean. Committed as 7c92691.
+- L5 (T2 evidence): RED `nix develop -c cargo test` exited 101 for missing crop-edit geometry; GREEN 31 tests passed (2 hardware ignored); `nix develop -c cargo clippy --all-targets` clean; release build passed.

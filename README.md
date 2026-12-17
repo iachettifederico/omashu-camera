@@ -34,9 +34,13 @@ Options (`cargo run --release -- --help`):
 
 ## Controls
 
-- **Drag** the preview to pan, **scroll** to zoom toward the pointer, **double-click** to reset.
-- The side panel has zoom and pan sliders, a **Reset** button, and a source thumbnail that
-  outlines the visible area.
+- Move the pointer over the video to reveal its toolbar. Choose **Move/Zoom** to **drag**
+  to pan, **scroll** to zoom toward the pointer, and **double-click** to reset the view.
+- Choose **Crop** to edit directly on the video: it shows the whole source with the outside
+  darkened. Drag inside the crop to move it, drag any of its eight handles to resize it, or
+  drag outside it to draw a new crop. The toolbar **Reset** clears both crop and view.
+- The side panel retains zoom and pan sliders, a **Reset** button, and a source thumbnail that
+  outlines both the crop and the visible area.
 - The status lines show the camera, the virtual camera (in red when it can't be opened;
   the app keeps retrying), and the frame rate.
 
