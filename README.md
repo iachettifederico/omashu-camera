@@ -1,5 +1,7 @@
 # Omashu Camera
 
+[![CI](https://github.com/iachettifederico/omashu-camera/actions/workflows/ci.yml/badge.svg)](https://github.com/iachettifederico/omashu-camera/actions/workflows/ci.yml)
+
 Omashu Camera is a Linux virtual-webcam application: crop, pan, and zoom a physical
 camera in a GUI, then expose the result as a YUYV v4l2loopback camera for video-call
 apps, OBS, and browsers.
