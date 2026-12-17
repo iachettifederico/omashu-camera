@@ -11,6 +11,12 @@ const THEME_POLL: Duration = Duration::from_secs(1);
 const TOOLBAR_FADE: Duration = Duration::from_millis(900);
 const SCROLL_ZOOM_SPEED: f32 = 0.002;
 const HANDLE_SIZE: f32 = 10.0;
+/// How far from an edge or corner of the region, in screen pixels, a drag still grabs it.
+const GRAB_DISTANCE: f32 = 12.0;
+
+fn grab_tolerance(rect: Rect) -> [f32; 2] {
+    [GRAB_DISTANCE / rect.width(), GRAB_DISTANCE / rect.height()]
+}
 
 #[derive(Clone, Copy)]
 enum RegionDrag { Move { start: [f32; 2], region: Region }, Resize { handle: Handle, region: Region } }
@@ -86,7 +92,7 @@ impl App {
     fn edit_region(&mut self, ui: &egui::Ui, response: &egui::Response, rect: Rect) {
         let pointer = response.interact_pointer_pos().map(|point| screen_point_to_source(rect, point, Region::full(), self.mirrored));
         if response.drag_started() && let Some(point) = pointer {
-            let region = self.region(); self.region_drag = Some(if let Some(handle) = hit_handle(region, point, HANDLE_SIZE / rect.width().min(rect.height())) { RegionDrag::Resize { handle, region } } else { RegionDrag::Move { start: point, region } });
+            let region = self.region(); self.region_drag = Some(if let Some(handle) = hit_handle(region, point, grab_tolerance(rect)) { RegionDrag::Resize { handle, region } } else { RegionDrag::Move { start: point, region } });
         }
         if response.dragged() && let (Some(drag), Some(point)) = (self.region_drag, pointer) {
             let region = match drag { RegionDrag::Move { start, region } => region.moved([point[0] - start[0], point[1] - start[1]]), RegionDrag::Resize { handle, region } => region.resized(handle, point) };
@@ -113,7 +119,7 @@ impl App {
     fn editor_cursor(&self, response: &egui::Response, rect: Rect) {
         let Some(pointer) = response.hover_pos() else { return }; let region = self.region();
         let point = screen_point_to_source(rect, pointer, Region::full(), self.mirrored);
-        let icon = match hit_handle(region, point, HANDLE_SIZE / rect.width().min(rect.height())) {
+        let icon = match hit_handle(region, point, grab_tolerance(rect)) {
             Some(Handle::North | Handle::South) => egui::CursorIcon::ResizeVertical,
             Some(Handle::East | Handle::West) => egui::CursorIcon::ResizeHorizontal,
             Some(Handle::NorthWest | Handle::SouthEast) => if self.mirrored { egui::CursorIcon::ResizeNeSw } else { egui::CursorIcon::ResizeNwSe },

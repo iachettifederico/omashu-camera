@@ -16,9 +16,45 @@ pub fn handles(region: Region) -> [(Handle, [f32; 2]); 8] {
     ]
 }
 
-/// Returns the handle within `radius` of `point`, if any.
-pub fn hit_handle(region: Region, point: [f32; 2], radius: f32) -> Option<Handle> {
-    handles(region).into_iter().find(|(_, handle)| (point[0] - handle[0]).abs().max((point[1] - handle[1]).abs()) <= radius).map(|(handle, _)| handle)
+/// Returns the resize handle grabbed at `point`, if any. `tolerance` is the grab distance per
+/// axis in normalized units (pixels / preview width, pixels / preview height).
+pub fn hit_handle(region: Region, point: [f32; 2], tolerance: [f32; 2]) -> Option<Handle> {
+    let [x, y] = point;
+    let [tx, ty] = tolerance;
+    // Edges only extend as far as the region itself (plus the grab margin).
+    if x < region.x - tx || x > region.right() + tx || y < region.y - ty || y > region.bottom() + ty {
+        return None;
+    }
+    let horizontal = closer_edge(x, region.x, region.right(), tx);
+    let vertical = closer_edge(y, region.y, region.bottom(), ty);
+    match (horizontal, vertical) {
+        (Some(Edge::Start), Some(Edge::Start)) => Some(Handle::NorthWest),
+        (Some(Edge::End), Some(Edge::Start)) => Some(Handle::NorthEast),
+        (Some(Edge::Start), Some(Edge::End)) => Some(Handle::SouthWest),
+        (Some(Edge::End), Some(Edge::End)) => Some(Handle::SouthEast),
+        (Some(Edge::Start), None) => Some(Handle::West),
+        (Some(Edge::End), None) => Some(Handle::East),
+        (None, Some(Edge::Start)) => Some(Handle::North),
+        (None, Some(Edge::End)) => Some(Handle::South),
+        (None, None) => None,
+    }
+}
+
+enum Edge {
+    Start,
+    End,
+}
+
+/// Which edge of the `start..end` span `value` is within `tolerance` of, preferring the closer one.
+fn closer_edge(value: f32, start: f32, end: f32, tolerance: f32) -> Option<Edge> {
+    let to_start = (value - start).abs();
+    let to_end = (value - end).abs();
+    match (to_start <= tolerance, to_end <= tolerance) {
+        (true, true) if to_end < to_start => Some(Edge::End),
+        (true, _) => Some(Edge::Start),
+        (false, true) => Some(Edge::End),
+        (false, false) => None,
+    }
 }
 
 /// Whether the source point falls inside the region.
@@ -48,8 +84,63 @@ mod tests {
     #[test]
     fn hit_testing_selects_each_of_the_eight_resize_handles() {
         let region = Region::new(0.2, 0.3, 0.4, 0.2);
-        for (handle, point) in handles(region) { assert_eq!(hit_handle(region, point, 0.01), Some(handle)); }
-        assert_eq!(hit_handle(region, [0.5, 0.5], 0.01), None);
+        for (handle, point) in handles(region) { assert_eq!(hit_handle(region, point, [0.01, 0.01]), Some(handle)); }
+        assert_eq!(hit_handle(region, [0.4, 0.4], [0.01, 0.01]), None);
+    }
+
+    const TOL: [f32; 2] = [0.02, 0.03];
+
+    #[test]
+    fn edges_can_be_grabbed_anywhere_along_their_length() {
+        let region = Region::new(0.2, 0.3, 0.4, 0.4);
+        // A quarter of the way along each edge, far from the edge's middle marker.
+        assert_eq!(hit_handle(region, [0.3, 0.3], TOL), Some(Handle::North));
+        assert_eq!(hit_handle(region, [0.5, 0.7], TOL), Some(Handle::South));
+        assert_eq!(hit_handle(region, [0.2, 0.4], TOL), Some(Handle::West));
+        assert_eq!(hit_handle(region, [0.6, 0.6], TOL), Some(Handle::East));
+    }
+
+    #[test]
+    fn edges_grab_within_the_tolerance_on_either_side() {
+        let region = Region::new(0.2, 0.3, 0.4, 0.4);
+        assert_eq!(hit_handle(region, [0.4, 0.3 - 0.025], TOL), Some(Handle::North));
+        assert_eq!(hit_handle(region, [0.4, 0.3 + 0.025], TOL), Some(Handle::North));
+        assert_eq!(hit_handle(region, [0.6 + 0.015, 0.5], TOL), Some(Handle::East));
+        assert_eq!(hit_handle(region, [0.6 - 0.015, 0.5], TOL), Some(Handle::East));
+    }
+
+    #[test]
+    fn tolerance_is_per_axis() {
+        let region = Region::new(0.2, 0.3, 0.4, 0.4);
+        // 0.025 is inside the vertical tolerance (0.03) but outside the horizontal one (0.02).
+        assert_eq!(hit_handle(region, [0.4, 0.3 - 0.025], TOL), Some(Handle::North));
+        assert_eq!(hit_handle(region, [0.2 - 0.025, 0.5], TOL), None);
+    }
+
+    #[test]
+    fn corners_win_over_edges() {
+        let region = Region::new(0.2, 0.3, 0.4, 0.4);
+        assert_eq!(hit_handle(region, [0.21, 0.31], TOL), Some(Handle::NorthWest));
+        assert_eq!(hit_handle(region, [0.59, 0.31], TOL), Some(Handle::NorthEast));
+        assert_eq!(hit_handle(region, [0.21, 0.69], TOL), Some(Handle::SouthWest));
+        assert_eq!(hit_handle(region, [0.61, 0.71], TOL), Some(Handle::SouthEast));
+    }
+
+    #[test]
+    fn points_away_from_the_edges_grab_nothing() {
+        let region = Region::new(0.2, 0.3, 0.4, 0.4);
+        assert_eq!(hit_handle(region, [0.4, 0.5], TOL), None, "inside moves the region");
+        assert_eq!(hit_handle(region, [0.1, 0.5], TOL), None, "left of the region");
+        assert_eq!(hit_handle(region, [0.4, 0.9], TOL), None, "below the region");
+        // On the extension of the top edge, but past its end.
+        assert_eq!(hit_handle(region, [0.7, 0.3], TOL), None);
+    }
+
+    #[test]
+    fn a_thin_region_picks_the_closer_edge() {
+        let region = Region::new(0.4, 0.3, 0.05, 0.4);
+        assert_eq!(hit_handle(region, [0.41, 0.5], TOL), Some(Handle::West));
+        assert_eq!(hit_handle(region, [0.44, 0.5], TOL), Some(Handle::East));
     }
 
     #[test]
@@ -69,7 +160,7 @@ mod tests {
         let region = Region::new(0.2, 0.3, 0.4, 0.2);
         let visually_right_west_handle = source_to_screen([region.x, region.y + region.height / 2.0], Region::full(), true);
         let source = screen_to_source(visually_right_west_handle, Region::full(), true);
-        assert_eq!(hit_handle(region, source, 0.01), Some(Handle::West));
+        assert_eq!(hit_handle(region, source, [0.01, 0.01]), Some(Handle::West));
     }
 
     #[test]

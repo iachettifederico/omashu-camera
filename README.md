@@ -35,8 +35,8 @@ Options (`cargo run --release -- --help`):
 ## Controls
 
 - The app starts in **Editor** mode: the whole camera frame is visible, with the area outside
-  the output region darkened. Drag inside the region to move it, drag any of its eight handles
-  to resize it, **scroll** to zoom toward the pointer, and **double-click** to reset it.
+  the output region darkened. Drag inside the region to move it, drag anywhere along an edge
+  or near a corner (within about 12 px) to resize it, **scroll** to zoom toward the pointer, and **double-click** to reset it.
 - Move the pointer over the video to reveal the floating toolbar. Use it to switch between
   **Editor** and **Output** (the exact letterboxed virtual-camera frame), toggle **Mirror**,
   and **Reset**. Mirror flips only this in-app preview; it never changes the virtual camera.
