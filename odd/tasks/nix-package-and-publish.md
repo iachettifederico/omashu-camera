@@ -12,8 +12,8 @@ another agent can install it from the README alone, and publish the repository p
 
 ## Tasks
 
-- T1 [S1, S3, S4] Flake package + NixOS module + README install section; verify `nix build` and `nix flake check`. Route: worker. Commit: see L4
-- T2 [S2] Create the public GitHub repository and push. Route: inline (parent, after user confirms details). Commit: pending
+- T1 [S1, S3, S4] Flake package + NixOS module + README install section; verify `nix build` and `nix flake check`. Route: worker. Commit: 5c2d822
+- T2 [S2] Create the public GitHub repository and push. Route: inline (parent, after user confirms details). Commit: 5c2d822 (pushed)
 
 ## Log
 
@@ -21,3 +21,4 @@ another agent can install it from the README alone, and publish the repository p
 - L2 (evidence): gh is logged in as iachettifederico (repo scope); nixpkgs rustc is 1.99.1; the repo has no remote yet; `.atl/` is ignored.
 - L3 (user choices): repo "iachettifederico/omashu-camera", license "MIT (recommended)", odd/ notes "Keep them public". Commits carry the user's configured git identity.
 - L4 (evidence): nix build .#default ok (checkPhase 32 passed, 2 ignored), result/bin/omashu-camera --help ok, desktop file installed, nix flake check exit 0 (module-eval check). The parent added README steps for removing a pre-existing v4l2loopback config, declarative video group membership, an agent checklist, and License.
+- L5 (evidence): https://github.com/iachettifederico/omashu-camera is public (main only). From the GitHub URL: nix flake check exit 0, nix build exit 0 (about 6 min from scratch), omashu-camera --help prints the usage.
