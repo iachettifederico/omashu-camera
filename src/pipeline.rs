@@ -34,6 +34,37 @@ pub fn crop_scale_rgb(
     out
 }
 
+/// Crops `rect`, preserving its aspect ratio, and centers it in a black RGB24 output.
+/// The crop is scaled as large as it can be without filling the unused output area.
+pub fn crop_fit_rgb(
+    src: &[u8],
+    src_width: u32,
+    src_height: u32,
+    rect: CropRect,
+    dst_width: u32,
+    dst_height: u32,
+) -> Vec<u8> {
+    debug_assert!(dst_width > 0 && dst_height > 0);
+    let (scaled_width, scaled_height) = if rect.width * dst_height > rect.height * dst_width {
+        let height = (rect.height * dst_width / rect.width).max(1);
+        (dst_width, height)
+    } else {
+        let width = (rect.width * dst_height / rect.height).max(1);
+        (width, dst_height)
+    };
+    let scaled = crop_scale_rgb(src, src_width, src_height, rect, scaled_width, scaled_height);
+    let mut out = vec![0; (dst_width * dst_height * 3) as usize];
+    let offset_x = (dst_width - scaled_width) / 2;
+    let offset_y = (dst_height - scaled_height) / 2;
+    for y in 0..scaled_height as usize {
+        let dst_start = ((offset_y as usize + y) * dst_width as usize + offset_x as usize) * 3;
+        let src_start = y * scaled_width as usize * 3;
+        let len = scaled_width as usize * 3;
+        out[dst_start..dst_start + len].copy_from_slice(&scaled[src_start..src_start + len]);
+    }
+    out
+}
+
 /// For each destination index on one axis: the two neighbouring source indices and the
 /// weight of the second one in 1/256 steps. Samples pixel centers, clamped to the crop.
 fn axis_samples(start: u32, len: u32, dst_len: u32) -> Vec<(usize, usize, u32)> {
@@ -128,6 +159,35 @@ mod tests {
         assert_eq!(reds[0], 0);
         assert_eq!(reds[3], 255);
         assert!(reds[0] < reds[1] && reds[1] < reds[2] && reds[2] < reds[3]);
+    }
+
+    #[test]
+    fn crop_is_fitted_and_centered_with_true_black_bars() {
+        let src = solid(4, 2, [25, 50, 75]);
+        let rect = CropRect { x: 1, y: 0, width: 2, height: 2 };
+        let out = crop_fit_rgb(&src, 4, 2, rect, 8, 4);
+
+        for y in 0..4 {
+            for x in 0..8 {
+                let pixel = &out[(y * 8 + x) * 3..(y * 8 + x + 1) * 3];
+                if (2..6).contains(&x) {
+                    assert_eq!(pixel, [25, 50, 75]);
+                } else {
+                    assert_eq!(pixel, [0, 0, 0]);
+                }
+            }
+        }
+        assert_eq!(rgb_to_yuyv(&out, 8, 4)[0..4], [16, 128, 16, 128]);
+    }
+
+    #[test]
+    fn full_frame_crop_fit_matches_existing_v1_scaling() {
+        let src: Vec<u8> = (0..4 * 3 * 3).map(|i| (i * 7 % 256) as u8).collect();
+        let rect = CropRect { x: 0, y: 0, width: 4, height: 3 };
+        assert_eq!(
+            crop_fit_rgb(&src, 4, 3, rect, 8, 6),
+            crop_scale_rgb(&src, 4, 3, rect, 8, 6),
+        );
     }
 
     #[test]

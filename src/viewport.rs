@@ -1,22 +1,64 @@
-//! Zoom and pan state, and how it maps to a crop rectangle on the source frame.
+//! Crop, zoom and pan state, mapped to a source-frame pixel rectangle.
 //!
-//! The viewport is stored in normalized source coordinates (0.0..=1.0 on both axes)
-//! so it stays valid if the capture resolution changes.
+//! Crop coordinates are normalized (0.0..=1.0) so they remain valid when the capture
+//! resolution changes. The viewport is always constrained to the selected crop.
 
 /// Largest allowed zoom factor.
 pub const MAX_ZOOM: f32 = 8.0;
+/// Smallest width or height of a normalized crop.
+pub const MIN_CROP_SIZE: f32 = 0.05;
 
-/// What part of the source frame is visible: a zoom factor and the visible center.
+/// A rectangle in normalized source coordinates.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Crop {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+impl Crop {
+    /// Creates a crop constrained to the source frame and the minimum size.
+    pub fn new(x: f32, y: f32, width: f32, height: f32) -> Self {
+        let width = finite_or(width, MIN_CROP_SIZE).clamp(MIN_CROP_SIZE, 1.0);
+        let height = finite_or(height, MIN_CROP_SIZE).clamp(MIN_CROP_SIZE, 1.0);
+        Self {
+            x: finite_or(x, 0.0).clamp(0.0, 1.0 - width),
+            y: finite_or(y, 0.0).clamp(0.0, 1.0 - height),
+            width,
+            height,
+        }
+    }
+
+    pub fn right(self) -> f32 {
+        self.x + self.width
+    }
+
+    pub fn bottom(self) -> f32 {
+        self.y + self.height
+    }
+}
+
+impl Default for Crop {
+    fn default() -> Self {
+        Self { x: 0.0, y: 0.0, width: 1.0, height: 1.0 }
+    }
+}
+
+/// What part of the crop is visible: a zoom factor and visible center in normalized
+/// source coordinates.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Viewport {
-    /// 1.0 shows the whole frame; 2.0 shows half the width and half the height.
+    /// 1.0 shows the selected crop; 2.0 shows half of its width and height.
     pub zoom: f32,
     /// Visible center in normalized source coordinates.
     pub center_x: f32,
     pub center_y: f32,
+    /// User-selected source crop. The default is the entire frame.
+    pub crop: Crop,
 }
 
-/// A crop rectangle in source pixels.
+/// A crop rectangle in source pixels, used by the pixel pipeline.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CropRect {
     pub x: u32,
@@ -27,14 +69,20 @@ pub struct CropRect {
 
 impl Default for Viewport {
     fn default() -> Self {
-        Self { zoom: 1.0, center_x: 0.5, center_y: 0.5 }
+        Self { zoom: 1.0, center_x: 0.5, center_y: 0.5, crop: Crop::default() }
     }
 }
 
 impl Viewport {
-    /// Returns the viewport to the full, centered frame.
+    /// Returns the viewport and crop to the full, centered frame.
     pub fn reset(&mut self) {
         *self = Self::default();
+    }
+
+    /// Sets a normalized source crop and keeps the current view within it.
+    pub fn set_crop(&mut self, crop: Crop) {
+        self.crop = Crop::new(crop.x, crop.y, crop.width, crop.height);
+        self.clamp();
     }
 
     /// Sets the zoom (clamped to 1.0..=MAX_ZOOM), keeping the current center where possible.
@@ -48,52 +96,67 @@ impl Viewport {
     pub fn zoom_at(&mut self, factor: f32, anchor_x: f32, anchor_y: f32) {
         let old = self.zoom;
         let new = clamp_zoom(old * factor);
-        // Source point under the anchor, before and after the zoom change.
-        let point_x = self.center_x - 0.5 / old + anchor_x / old;
-        let point_y = self.center_y - 0.5 / old + anchor_y / old;
+        let point_x = self.center_x - self.crop.width / (2.0 * old) + anchor_x * self.crop.width / old;
+        let point_y = self.center_y - self.crop.height / (2.0 * old) + anchor_y * self.crop.height / old;
         self.zoom = new;
-        self.center_x = point_x - anchor_x / new + 0.5 / new;
-        self.center_y = point_y - anchor_y / new + 0.5 / new;
+        self.center_x = point_x - anchor_x * self.crop.width / new + self.crop.width / (2.0 * new);
+        self.center_y = point_y - anchor_y * self.crop.height / new + self.crop.height / (2.0 * new);
         self.clamp();
     }
 
-    /// Moves the visible area by a fraction of the visible view: dragging the image right
-    /// by the full view width is `pan_by_view(-1.0, 0.0)`.
+    /// Moves the visible area by a fraction of the visible crop.
     pub fn pan_by_view(&mut self, dx: f32, dy: f32) {
-        self.center_x += dx / self.zoom;
-        self.center_y += dy / self.zoom;
+        self.center_x += dx * self.crop.width / self.zoom;
+        self.center_y += dy * self.crop.height / self.zoom;
         self.clamp();
     }
 
-    /// Keeps zoom in range and the visible area inside the frame.
+    /// Keeps zoom in range and the visible area inside the selected crop.
     pub fn clamp(&mut self) {
         self.zoom = clamp_zoom(self.zoom);
-        let half = 0.5 / self.zoom;
-        self.center_x = clamp_center(self.center_x, half);
-        self.center_y = clamp_center(self.center_y, half);
+        self.crop = Crop::new(self.crop.x, self.crop.y, self.crop.width, self.crop.height);
+        let half_width = self.crop.width / (2.0 * self.zoom);
+        let half_height = self.crop.height / (2.0 * self.zoom);
+        self.center_x = clamp_center(self.center_x, self.crop.x, self.crop.right(), half_width);
+        self.center_y = clamp_center(self.center_y, self.crop.y, self.crop.bottom(), half_height);
     }
 
-    /// The crop rectangle for a `src_width` x `src_height` frame.
+    /// The visible normalized source rectangle, preserving the crop aspect ratio.
+    pub fn visible_crop(&self) -> Crop {
+        Crop {
+            x: self.center_x - self.crop.width / (2.0 * self.zoom),
+            y: self.center_y - self.crop.height / (2.0 * self.zoom),
+            width: self.crop.width / self.zoom,
+            height: self.crop.height / self.zoom,
+        }
+    }
+
+    /// The visible crop rectangle for a `src_width` x `src_height` frame.
     pub fn crop_rect(&self, src_width: u32, src_height: u32) -> CropRect {
-        let (x, width) = crop_axis(src_width, self.zoom, self.center_x);
-        let (y, height) = crop_axis(src_height, self.zoom, self.center_y);
+        let visible = self.visible_crop();
+        let (x, width) = normalized_axis(src_width, visible.x, visible.width);
+        let (y, height) = normalized_axis(src_height, visible.y, visible.height);
         CropRect { x, y, width, height }
     }
+}
+
+fn finite_or(value: f32, fallback: f32) -> f32 {
+    if value.is_finite() { value } else { fallback }
 }
 
 fn clamp_zoom(zoom: f32) -> f32 {
     if zoom.is_nan() { 1.0 } else { zoom.clamp(1.0, MAX_ZOOM) }
 }
 
-fn clamp_center(center: f32, half: f32) -> f32 {
-    if center.is_nan() { 0.5 } else { center.clamp(half, 1.0 - half) }
+fn clamp_center(center: f32, min: f32, max: f32, half: f32) -> f32 {
+    finite_or(center, 0.5).clamp(min + half, max - half)
 }
 
-/// Start and length of the visible span on one axis, in source pixels.
-fn crop_axis(src_len: u32, zoom: f32, center: f32) -> (u32, u32) {
-    let len = ((src_len as f32 / zoom).round() as u32).clamp(1, src_len.max(1));
-    let start = (center * src_len as f32 - len as f32 / 2.0).round().max(0.0) as u32;
-    (start.min(src_len.saturating_sub(len)), len)
+/// Start and length of a normalized span in source pixels.
+fn normalized_axis(src_len: u32, start: f32, len: f32) -> (u32, u32) {
+    let end = ((start + len) * src_len as f32).round().clamp(1.0, src_len as f32) as u32;
+    let start = (start * src_len as f32).round().clamp(0.0, end.saturating_sub(1) as f32) as u32;
+    (start, end - start)
 }
 
 #[cfg(test)]
@@ -150,7 +213,6 @@ mod tests {
         let mut v = Viewport::default();
         v.set_zoom(4.0);
         v.pan_by_view(0.5, 0.0);
-        // Visible width is 0.25, so half a view moves the center by 0.125.
         assert!(approx(v.center_x, 0.625));
         assert!(approx(v.center_y, 0.5));
     }
@@ -158,10 +220,8 @@ mod tests {
     #[test]
     fn zoom_at_keeps_the_anchor_point_fixed() {
         let mut v = Viewport::default();
-        // Anchor at the top-left quarter point of the view: source point (0.25, 0.25).
         v.zoom_at(2.0, 0.25, 0.25);
         assert!(approx(v.zoom, 2.0));
-        // With zoom 2 the view is 0.5 wide; (0.25, 0.25) must still sit at 25% of it.
         let left = v.center_x - 0.25;
         let top = v.center_y - 0.25;
         assert!(approx(left + 0.25 * 0.5, 0.25));
@@ -190,5 +250,29 @@ mod tests {
         let rect = v.crop_rect(4, 4);
         assert!(rect.width >= 1 && rect.height >= 1);
         assert!(rect.x + rect.width <= 4 && rect.y + rect.height <= 4);
+    }
+
+    #[test]
+    fn crop_is_normalized_clamped_and_has_a_minimum_size() {
+        let crop = Crop::new(-0.1, 0.95, 0.01, 0.01);
+        assert!(approx(crop.x, 0.0));
+        assert!(approx(crop.y + crop.height, 1.0));
+        assert!(crop.width >= MIN_CROP_SIZE);
+        assert!(crop.height >= MIN_CROP_SIZE);
+    }
+
+    #[test]
+    fn zoom_and_pan_stay_inside_the_crop() {
+        let mut viewport = Viewport::default();
+        viewport.set_crop(Crop::new(0.2, 0.3, 0.4, 0.2));
+        viewport.set_zoom(2.0);
+        viewport.pan_by_view(10.0, -10.0);
+
+        let visible = viewport.visible_crop();
+        assert_eq!(visible, Crop::new(0.4, 0.3, 0.2, 0.1));
+        assert!(visible.x >= viewport.crop.x);
+        assert!(visible.y >= viewport.crop.y);
+        assert!(visible.right() <= viewport.crop.right());
+        assert!(visible.bottom() <= viewport.crop.bottom());
     }
 }

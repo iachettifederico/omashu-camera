@@ -9,7 +9,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::device::{Camera, VirtualCamera};
-use crate::pipeline::{crop_scale_rgb, rgb_to_yuyv};
+use crate::pipeline::{crop_fit_rgb, crop_scale_rgb, rgb_to_yuyv};
 use crate::viewport::Viewport;
 
 /// Size of the overview thumbnail of the uncropped camera frame.
@@ -123,7 +123,7 @@ fn stream(config: &Config, shared: &Shared, on_frame: &dyn Fn(), camera: &Camera
 
         let viewport = *shared.viewport.lock().unwrap();
         let rect = viewport.crop_rect(rgb.width, rgb.height);
-        let processed = crop_scale_rgb(&rgb.data, rgb.width, rgb.height, rect, config.width, config.height);
+        let processed = crop_fit_rgb(&rgb.data, rgb.width, rgb.height, rect, config.width, config.height);
         let full = viewport_full(rgb.width, rgb.height);
         let overview = crop_scale_rgb(&rgb.data, rgb.width, rgb.height, full, OVERVIEW_WIDTH, OVERVIEW_HEIGHT);
 
