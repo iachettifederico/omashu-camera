@@ -23,7 +23,7 @@ themed from the omashu_os palette. Filters are a later phase.
 - T3 [S3, S4.4] Palette parser, egui visuals mapping, live reload on theme switch, with tests. Route: inline. Commit: db3aff4
 - T4 [S4.1, S4.3] Capture (V4L2 MJPEG decode) and output device writer. Route: inline. Commit: db3aff4
 - T5 [S2, S4.2] GUI: preview, drag pan, scroll zoom, sliders, reset, device status. Route: inline. Commit: db3aff4
-- T6 [S1-S4] Verify: tests, clippy, live capture smoke; end-to-end virtual camera after reboot. Route: inline. Commit: pending (manual zoom/pan check)
+- T6 [S1-S4] Verify: tests, clippy, live capture smoke; end-to-end virtual camera after reboot. Route: inline. Commit: f7ffa77 (user confirmed zoom and pan)
 
 ## Log
 
@@ -37,3 +37,4 @@ themed from the omashu_os palette. Filters are a later phase.
 - L8 (pending): virtual camera output (hardware test `virtual_camera_accepts_yuyv_frames`) and seeing "Omashu Camera" in another app need the reboot. Drag/scroll/double-click wiring is not yet exercised by a human.
 - L9 (user): "could you run all of that for me?" Chose loading v4l2loopback now instead of rebooting (same kernel 6.18.67): `sudo modprobe -d /run/current-system/kernel-modules v4l2loopback devices=1 video_nr=10 card_label="Omashu Camera" exclusive_caps=1`.
 - L10 (evidence): /dev/video10 "Omashu Camera" (root:video + user ACL after udev settle). Hardware tests 2/2 pass (camera 10.5 ms/frame release; virtual camera accepts YUYV). With the app running, the device switches to Video Capture and is listed by `v4l2-ctl --list-devices`; ffmpeg reads it at 1280x720, 30 fps (152 frames in 5 s) with correct colors. Pending: a human zooms/pans in the window to confirm the change reaches the virtual camera (no input simulation tool installed).
+- L11 (user): "zoom and pan work" — T6 closed.
