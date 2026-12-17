@@ -39,3 +39,4 @@ Builds on v1 (odd/tasks/v1-virtual-camera.md): viewport.rs, pipeline.rs, engine.
 - L9 (evidence): becdb8f committed by the parent: 26 unit tests green, clippy clean; pipeline.rs and engine.rs untouched (the virtual camera cannot be mirrored). Relaunched on workspace 6; ffmpeg reads /dev/video10. Visual check pending the user.
 - L10 (user): "it's working.\n\nsomething that's not great yet is that when I try to move the crop lines I have to be very on point to be in the marker"
 - L11 (fix, inline): hit_handle now grabs the whole length of each edge and corners first, with a 12 px per-axis margin (was: only the 8 markers, about 10 px). RED 8 failing, GREEN 32 tests, clippy clean.
+- L12 (user): "better now" — edge grabbing fix accepted.
