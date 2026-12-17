@@ -12,10 +12,12 @@ another agent can install it from the README alone, and publish the repository p
 
 ## Tasks
 
-- T1 [S1, S3, S4] Flake package + NixOS module + README install section; verify `nix build` and `nix flake check`. Route: worker. Commit: pending
+- T1 [S1, S3, S4] Flake package + NixOS module + README install section; verify `nix build` and `nix flake check`. Route: worker. Commit: see L4
 - T2 [S2] Create the public GitHub repository and push. Route: inline (parent, after user confirms details). Commit: pending
 
 ## Log
 
 - L1 (user): "it works pretty well now. I'd like you to update the repo and add an explanation about how to install the app, then make the repo public. And also I'd like to add it to my nix config, so in the repo it should be clear enough so I can ask my other agent to install it in this computer and it should know how to only by reading the repo (the readme specifically)"
 - L2 (evidence): gh is logged in as iachettifederico (repo scope); nixpkgs rustc is 1.99.1; the repo has no remote yet; `.atl/` is ignored.
+- L3 (user choices): repo "iachettifederico/omashu-camera", license "MIT (recommended)", odd/ notes "Keep them public". Commits carry the user's configured git identity.
+- L4 (evidence): nix build .#default ok (checkPhase 32 passed, 2 ignored), result/bin/omashu-camera --help ok, desktop file installed, nix flake check exit 0 (module-eval check). The parent added README steps for removing a pre-existing v4l2loopback config, declarative video group membership, an agent checklist, and License.
