@@ -12,11 +12,14 @@ Builds on v1 (odd/tasks/v1-virtual-camera.md): viewport.rs, pipeline.rs, engine.
 - S4 (revised by L5-L6): "we can have 2 modes, ones that only shows the output and the other than does what I just said." Editor mode (default): the main area shows the whole camera frame at full resolution, a semi-transparent dark cover outside the region, the region border in the palette accent and 8 handles with resize cursors. Output mode: the main area shows exactly what the virtual camera receives (bars included); scroll zooms at the pointer and drag pans there too. The floating toolbar over the video (fades when the pointer leaves) has the Editor/Output toggle and Reset.
 - S5 (revised): the side panel keeps Reset, status lines, theme reload, and a zoom slider (scales the region about its center, keeping aspect) and pan sliders (move its center); the source overview outlines the region. Virtual camera stays 1280x720 YUYV 30 fps.
 
+- S6: "something else to add is to flip the image in the output port (but not the actual output) so I can see myself mirrored or not". Decision: a Mirror toggle in the floating toolbar flips only the in-app preview horizontally, in both Editor and Output modes; the virtual camera output is never mirrored. Pointer interactions (scroll anchor, drag move, handle resize, hit-testing, cursor icons) follow what is shown on screen. Default: off.
+
 ## Tasks
 
 - T1 [S1, S3] Crop model and letterboxed rendering: crop rect type, viewport inside the crop, fit-with-bars pixel pipeline; unit tests first. Route: worker. Commit: 7c92691
 - T2 [S2, S4, S5] Floating toolbar and on-video crop editing (handles, move, draw), side panel shows crop; README. Route: worker. Commit: 9d3d2bd
 - T3 [S1-S5] Verify: tests, clippy, ffmpeg frame from /dev/video10 with a crop shows bars; user checks the tools on the video. Route: inline. Commit: pending
+- T5 [S6] Mirror toggle for the preview only; geometry tests first. Route: worker. Commit: pending
 - T4 [S3, S4, S5] Rework to one output region with Editor/Output modes (replaces the crop+viewport layering and the Crop tool mode); tests first. Route: worker. Commit: 35f1cac
 
 ## Log
@@ -31,3 +34,4 @@ Builds on v1 (odd/tasks/v1-virtual-camera.md): viewport.rs, pipeline.rs, engine.
 - L6 (user confirmed): one output rectangle on the full frame: scroll zooms it, drag inside moves it, drag edges/corners reshapes it (bars if not 16:9); Editor and Output view modes. S3-S5 rewritten; T4 opened; T3 now verifies T4.
 - T4 evidence: RED `nix develop -c cargo test` exited 101 because `Region`/`ResizeHandle` did not exist; GREEN 23 unit tests passed (2 hardware tests ignored). Replaced the obsolete two-layer viewport tests and Crop-mode hardware setup with one-region rule tests; full-frame `crop_fit_rgb` v1-equivalence test remains. `nix develop -c cargo clippy --all-targets` clean and `nix develop -c cargo build --release` passed. Commit: 35f1cac.
 - L7 (evidence): 35f1cac committed by the parent: 23 unit tests + 2 hardware tests green, clippy clean. App launched on workspace 6 (Lua Hyprland: `hyprctl dispatch 'hl.dsp.window.move({ workspace = "6", follow = false, window = "class:omashu-camera" })'`); ffmpeg reads /dev/video10. Visual check pending the user (workspace 6 not on screen).
+- L8 (user): "I love it. something else to add is to flip the image in the output port (but not the actual output) so I can see myself mirrored or not"
