@@ -19,7 +19,7 @@ Builds on v1 (odd/tasks/v1-virtual-camera.md): viewport.rs, pipeline.rs, engine.
 - T1 [S1, S3] Crop model and letterboxed rendering: crop rect type, viewport inside the crop, fit-with-bars pixel pipeline; unit tests first. Route: worker. Commit: 7c92691
 - T2 [S2, S4, S5] Floating toolbar and on-video crop editing (handles, move, draw), side panel shows crop; README. Route: worker. Commit: 9d3d2bd
 - T3 [S1-S5] Verify: tests, clippy, ffmpeg frame from /dev/video10 with a crop shows bars; user checks the tools on the video. Route: inline. Commit: pending
-- T5 [S6] Mirror toggle for the preview only; geometry tests first. Route: worker. Commit: pending
+- T5 [S6] Mirror toggle for the preview only; geometry tests first. Route: worker. Commit: becdb8f
 - T4 [S3, S4, S5] Rework to one output region with Editor/Output modes (replaces the crop+viewport layering and the Crop tool mode); tests first. Route: worker. Commit: 35f1cac
 
 ## Log
@@ -35,4 +35,5 @@ Builds on v1 (odd/tasks/v1-virtual-camera.md): viewport.rs, pipeline.rs, engine.
 - T4 evidence: RED `nix develop -c cargo test` exited 101 because `Region`/`ResizeHandle` did not exist; GREEN 23 unit tests passed (2 hardware tests ignored). Replaced the obsolete two-layer viewport tests and Crop-mode hardware setup with one-region rule tests; full-frame `crop_fit_rgb` v1-equivalence test remains. `nix develop -c cargo clippy --all-targets` clean and `nix develop -c cargo build --release` passed. Commit: 35f1cac.
 - L7 (evidence): 35f1cac committed by the parent: 23 unit tests + 2 hardware tests green, clippy clean. App launched on workspace 6 (Lua Hyprland: `hyprctl dispatch 'hl.dsp.window.move({ workspace = "6", follow = false, window = "class:omashu-camera" })'`); ffmpeg reads /dev/video10. Visual check pending the user (workspace 6 not on screen).
 - L8 (user): "I love it. something else to add is to flip the image in the output port (but not the actual output) so I can see myself mirrored or not"
-- T5 evidence: RED `nix develop -c cargo test` exited 101 because mirrored screen/source mapping APIs did not exist; GREEN 26 unit tests passed (2 hardware tests ignored). `nix develop -c cargo clippy --all-targets` clean; `nix develop -c cargo build --release` passed. Commit: pending.
+- T5 evidence: RED `nix develop -c cargo test` exited 101 because mirrored screen/source mapping APIs did not exist; GREEN 26 unit tests passed (2 hardware tests ignored). `nix develop -c cargo clippy --all-targets` clean; `nix develop -c cargo build --release` passed. Commit: becdb8f.
+- L9 (evidence): becdb8f committed by the parent: 26 unit tests green, clippy clean; pipeline.rs and engine.rs untouched (the virtual camera cannot be mirrored). Relaunched on workspace 6; ffmpeg reads /dev/video10. Visual check pending the user.
