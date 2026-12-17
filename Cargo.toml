@@ -1,0 +1,12 @@
+[package]
+name = "omashu-camera"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive"] }
+eframe = { version = "0.38.1", default-features = false, features = ["wgpu", "wayland", "x11", "default_fonts"] }
+egui = "0.38.1"
+v4l = "0.14.0"
+zune-jpeg = "0.5.17"
