@@ -20,9 +20,9 @@ themed from the omashu_os palette. Filters are a later phase.
 
 - T1 [S1-S4] Scaffold: git, Cargo project, Nix devShell (libclang, GUI runtime libs), deps build. Route: inline. Commit: da64fb1
 - T2 [S1, S4.2] Viewport math (zoom/pan → crop rect, clamping) and frame pipeline (crop+scale, RGB→YUYV) with tests. Route: inline. Commit: da64fb1
-- T3 [S3, S4.4] Palette parser, egui visuals mapping, live reload on theme switch, with tests. Route: inline. Commit: see git log (T3-T5 commit)
-- T4 [S4.1, S4.3] Capture (V4L2 MJPEG decode) and output device writer. Route: inline. Commit: see git log (T3-T5 commit)
-- T5 [S2, S4.2] GUI: preview, drag pan, scroll zoom, sliders, reset, device status. Route: inline. Commit: see git log (T3-T5 commit)
+- T3 [S3, S4.4] Palette parser, egui visuals mapping, live reload on theme switch, with tests. Route: inline. Commit: db3aff4
+- T4 [S4.1, S4.3] Capture (V4L2 MJPEG decode) and output device writer. Route: inline. Commit: db3aff4
+- T5 [S2, S4.2] GUI: preview, drag pan, scroll zoom, sliders, reset, device status. Route: inline. Commit: db3aff4
 - T6 [S1-S4] Verify: tests, clippy, live capture smoke; end-to-end virtual camera after reboot. Route: inline. Commit: pending
 
 ## Log
