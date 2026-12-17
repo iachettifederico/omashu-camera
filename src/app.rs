@@ -1,349 +1,147 @@
-//! The GUI: on-video crop editing, viewport controls, and palette theming that follows
-//! omashu_os preset switches.
+//! The GUI: one output region, editor/output previews, and palette theming.
 
 use std::time::{Duration, Instant};
-
 use egui::{Color32, ColorImage, Pos2, Rect, Sense, Stroke, TextureHandle, TextureOptions, Vec2};
-
-use crate::crop_edit::{Handle, draw_crop, handles, hit_handle, move_crop, resize_crop};
-use crate::engine::{Engine, OVERVIEW_HEIGHT, OVERVIEW_WIDTH};
+use crate::crop_edit::{contains, handles, hit_handle, Handle};
+use crate::engine::{Engine, PreviewMode, OVERVIEW_HEIGHT, OVERVIEW_WIDTH};
 use crate::theme::{Palette, ThemeWatcher};
-use crate::viewport::{Crop, MAX_ZOOM, Viewport};
+use crate::viewport::{Region, MAX_ZOOM};
 
-/// How often to check whether the omashu_os theme changed.
 const THEME_POLL: Duration = Duration::from_secs(1);
-/// How long the on-video toolbar remains visible after the pointer leaves the video.
 const TOOLBAR_FADE: Duration = Duration::from_millis(900);
-/// Zoom change per scroll point: 120 points (one wheel notch) ≈ ×1.27.
 const SCROLL_ZOOM_SPEED: f32 = 0.002;
-/// Width and height of a resize handle in screen points.
 const HANDLE_SIZE: f32 = 10.0;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Tool {
-    MoveZoom,
-    Crop,
-}
-
 #[derive(Clone, Copy)]
-enum CropDrag {
-    Move { start: [f32; 2], crop: Crop },
-    Resize { handle: Handle, crop: Crop },
-    Draw { start: [f32; 2] },
-}
+enum RegionDrag { Move { start: [f32; 2], region: Region }, Resize { handle: Handle, region: Region } }
 
 pub struct App {
-    engine: Engine,
-    preview: Option<TextureHandle>,
-    overview: Option<TextureHandle>,
-    theme: Option<ThemeWatcher>,
-    palette: Palette,
-    last_theme_poll: Instant,
-    tool: Tool,
-    crop_drag: Option<CropDrag>,
-    toolbar_until: Instant,
+    engine: Engine, preview: Option<TextureHandle>, overview: Option<TextureHandle>,
+    theme: Option<ThemeWatcher>, palette: Palette, last_theme_poll: Instant,
+    mode: PreviewMode, region_drag: Option<RegionDrag>, toolbar_until: Instant,
+    source_size: [u32; 2],
 }
 
 impl App {
     pub fn new(ctx: &egui::Context, engine: Engine, theme: Option<ThemeWatcher>) -> Self {
-        let mut app = Self {
-            engine,
-            preview: None,
-            overview: None,
-            theme,
-            palette: Palette::default(),
-            last_theme_poll: Instant::now(),
-            tool: Tool::MoveZoom,
-            crop_drag: None,
-            toolbar_until: Instant::now(),
-        };
-        app.apply_theme(ctx, true);
-        app
+        let mut app = Self { engine, preview: None, overview: None, theme, palette: Palette::default(), last_theme_poll: Instant::now(), mode: PreviewMode::Editor, region_drag: None, toolbar_until: Instant::now(), source_size: [1, 1] };
+        app.apply_theme(ctx, true); app
     }
-
     fn apply_theme(&mut self, ctx: &egui::Context, force: bool) {
         let changed = self.theme.as_mut().and_then(ThemeWatcher::poll);
-        if let Some(palette) = changed {
-            self.palette = palette;
-        } else if !force {
-            return;
-        }
+        if let Some(palette) = changed { self.palette = palette; } else if !force { return; }
         ctx.set_visuals(self.palette.visuals());
     }
-
     fn upload_frame(&mut self, ctx: &egui::Context) {
         let Some(frame) = self.engine.shared.frame.lock().unwrap().take() else { return };
-        let output = ColorImage::from_rgb([frame.width as usize, frame.height as usize], &frame.output);
-        let overview = ColorImage::from_rgb([OVERVIEW_WIDTH as usize, OVERVIEW_HEIGHT as usize], &frame.overview);
-        set_texture(ctx, &mut self.preview, "preview", output);
-        set_texture(ctx, &mut self.overview, "overview", overview);
+        self.source_size = [frame.source_width, frame.source_height];
+        set_texture(ctx, &mut self.preview, "preview", ColorImage::from_rgb([frame.width as usize, frame.height as usize], &frame.preview));
+        set_texture(ctx, &mut self.overview, "overview", ColorImage::from_rgb([OVERVIEW_WIDTH as usize, OVERVIEW_HEIGHT as usize], &frame.overview));
     }
-
-    fn viewport(&self) -> Viewport {
-        *self.engine.shared.viewport.lock().unwrap()
-    }
-
-    fn update_viewport(&self, change: impl FnOnce(&mut Viewport)) {
-        change(&mut self.engine.shared.viewport.lock().unwrap());
-    }
+    fn region(&self) -> Region { *self.engine.shared.region.lock().unwrap() }
+    fn update_region(&self, change: impl FnOnce(&mut Region)) { change(&mut self.engine.shared.region.lock().unwrap()); }
+    fn reset(&self) { self.update_region(Region::reset); }
+    fn set_mode(&mut self, mode: PreviewMode) { self.mode = mode; *self.engine.shared.preview_mode.lock().unwrap() = mode; }
 
     fn controls(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Omashu Camera");
-        ui.add_space(8.0);
-        ui.spacing_mut().slider_width = ui.available_width() - 64.0;
-
-        let mut viewport = self.viewport();
-        let before = viewport;
-        ui.label("Zoom");
-        ui.add(egui::Slider::new(&mut viewport.zoom, 1.0..=MAX_ZOOM).logarithmic(true).fixed_decimals(2).suffix("×"));
-        ui.add_enabled_ui(viewport.zoom > 1.0, |ui| {
-            ui.label("Pan horizontal");
-            ui.add(egui::Slider::new(&mut viewport.center_x, 0.0..=1.0).show_value(false));
-            ui.label("Pan vertical");
-            ui.add(egui::Slider::new(&mut viewport.center_y, 0.0..=1.0).show_value(false));
+        ui.heading("Omashu Camera"); ui.add_space(8.0); ui.spacing_mut().slider_width = ui.available_width() - 64.0;
+        let mut region = self.region(); let before = region;
+        ui.label("Zoom"); let mut zoom = region.zoom();
+        if ui.add(egui::Slider::new(&mut zoom, 1.0..=MAX_ZOOM).logarithmic(true).fixed_decimals(2).suffix("×")).changed() { region.set_zoom(zoom); }
+        ui.add_enabled_ui(region.width < 1.0 || region.height < 1.0, |ui| {
+            let center = region.center(); let mut center_x = center[0]; let mut center_y = center[1];
+            ui.label("Pan horizontal"); ui.add(egui::Slider::new(&mut center_x, 0.0..=1.0).show_value(false));
+            ui.label("Pan vertical"); ui.add(egui::Slider::new(&mut center_y, 0.0..=1.0).show_value(false));
+            region = region.moved([center_x - center[0], center_y - center[1]]);
         });
-        ui.add_space(4.0);
-        if ui.button("Reset").clicked() {
-            viewport.reset();
-        }
-        if viewport != before {
-            viewport.clamp();
-            self.update_viewport(|v| *v = viewport);
-        }
-
-        ui.add_space(12.0);
-        ui.label("Source");
+        ui.add_space(4.0); if ui.button("Reset").clicked() { region.reset(); }
+        if region != before { self.update_region(|current| *current = region); }
+        ui.add_space(12.0); ui.label("Source");
         if let Some(texture) = &self.overview {
-            let width = ui.available_width();
-            let size = Vec2::new(width, width * OVERVIEW_HEIGHT as f32 / OVERVIEW_WIDTH as f32);
-            let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-            ui.painter().image(texture.id(), rect, full_uv(), Color32::WHITE);
-            let crop = normalized_rect(rect, viewport.crop);
-            ui.painter().rect_stroke(crop, 0.0, Stroke::new(2.0, self.palette.accent), egui::StrokeKind::Inside);
-            let visible = normalized_rect(rect, viewport.visible_crop());
-            ui.painter().rect_stroke(visible, 0.0, Stroke::new(1.0, self.palette.fg), egui::StrokeKind::Inside);
+            let width = ui.available_width(); let size = Vec2::new(width, width * OVERVIEW_HEIGHT as f32 / OVERVIEW_WIDTH as f32);
+            let (rect, _) = ui.allocate_exact_size(size, Sense::hover()); ui.painter().image(texture.id(), rect, full_uv(), Color32::WHITE);
+            ui.painter().rect_stroke(normalized_rect(rect, self.region()), 0.0, Stroke::new(2.0, self.palette.accent), egui::StrokeKind::Inside);
         }
-        ui.small(format!(
-            "Crop: {:.0}% × {:.0}%",
-            viewport.crop.width * 100.0,
-            viewport.crop.height * 100.0
-        ));
-
-        ui.add_space(12.0);
-        ui.separator();
-        let status = self.engine.shared.status.lock().unwrap().clone();
-        status_line(ui, "Camera", &status.camera, &self.palette);
-        status_line(ui, "Virtual camera", &status.virtual_camera, &self.palette);
-        ui.label(format!("{:.0} fps", status.fps));
-        ui.label(format!("Theme: {}", self.palette.name));
+        let region = self.region(); ui.small(format!("Output region: {:.0}% × {:.0}%", region.width * 100.0, region.height * 100.0));
+        ui.add_space(12.0); ui.separator(); let status = self.engine.shared.status.lock().unwrap().clone();
+        status_line(ui, "Camera", &status.camera, &self.palette); status_line(ui, "Virtual camera", &status.virtual_camera, &self.palette);
+        ui.label(format!("{:.0} fps", status.fps)); ui.label(format!("Theme: {}", self.palette.name));
+        if ui.button("Reload theme").clicked() && let Some(theme) = &mut self.theme {
+            theme.reload();
+        }
         ui.add_space(8.0);
-        ui.small("Use the video toolbar for Move/Zoom, Crop, and Reset.");
+        ui.small("Scroll or drag the video to edit the output region. Double-click resets it.");
     }
 
     fn preview(&mut self, ui: &mut egui::Ui) {
-        let Some(preview) = &self.preview else {
-            ui.centered_and_justified(|ui| ui.label("Waiting for the camera…"));
-            return;
-        };
-        let preview_id = preview.id();
-        let aspect = preview.aspect_ratio();
-        let available = ui.available_size();
-        let size = if available.x / available.y > aspect {
-            Vec2::new(available.y * aspect, available.y)
-        } else {
-            Vec2::new(available.x, available.x / aspect)
-        };
-        let rect = Rect::from_center_size(ui.max_rect().center(), size);
-        let response = ui.allocate_rect(rect, Sense::click_and_drag());
-        if response.hovered() {
-            self.toolbar_until = Instant::now() + TOOLBAR_FADE;
-        }
-
-        if self.tool == Tool::Crop {
-            self.edit_crop(&response, rect);
-        } else {
-            self.move_zoom(&response, rect);
-        }
-
-        let texture_id = if self.tool == Tool::Crop {
-            self.overview.as_ref().map(TextureHandle::id).unwrap_or(preview_id)
-        } else {
-            preview_id
-        };
-        ui.painter().image(texture_id, rect, full_uv(), Color32::WHITE);
-        if self.tool == Tool::Crop {
-            self.paint_crop_overlay(ui, rect, self.viewport().crop);
-        }
+        let Some(preview) = &self.preview else { ui.centered_and_justified(|ui| ui.label("Waiting for the camera…")); return };
+        let aspect = preview.aspect_ratio(); let available = ui.available_size();
+        let size = if available.x / available.y > aspect { Vec2::new(available.y * aspect, available.y) } else { Vec2::new(available.x, available.x / aspect) };
+        let rect = Rect::from_center_size(ui.max_rect().center(), size); let response = ui.allocate_rect(rect, Sense::click_and_drag());
+        if response.hovered() { self.toolbar_until = Instant::now() + TOOLBAR_FADE; }
+        ui.painter().image(preview.id(), rect, full_uv(), Color32::WHITE);
+        match self.mode { PreviewMode::Editor => self.edit_region(ui, &response, rect), PreviewMode::Output => self.navigate_output(&response, rect) }
         self.toolbar(ui, rect);
     }
-
-    fn move_zoom(&mut self, response: &egui::Response, rect: Rect) {
-        if response.dragged() {
-            let delta = response.drag_delta();
-            self.update_viewport(|v| v.pan_by_view(-delta.x / rect.width(), -delta.y / rect.height()));
-        }
-        if response.double_clicked() {
-            self.update_viewport(Viewport::reset);
-        }
-        if response.hovered() {
-            let scroll = response.ctx.input(|i| i.smooth_scroll_delta.y);
-            if scroll != 0.0
-                && let Some(pointer) = response.hover_pos()
-            {
-                let anchor = anchor_in(rect, pointer);
-                let factor = (scroll * SCROLL_ZOOM_SPEED).exp();
-                self.update_viewport(|v| v.zoom_at(factor, anchor.x, anchor.y));
-            }
-        }
-        if response.dragged() {
-            response.ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
-        } else if response.hovered() {
-            response.ctx.set_cursor_icon(egui::CursorIcon::Grab);
-        }
-    }
-
-    fn edit_crop(&mut self, response: &egui::Response, rect: Rect) {
+    fn edit_region(&mut self, ui: &egui::Ui, response: &egui::Response, rect: Rect) {
         let pointer = response.interact_pointer_pos().map(|point| normalized_point(rect, point));
-        if response.drag_started()
-            && let Some(point) = pointer
-        {
-            let crop = self.viewport().crop;
-            self.crop_drag = Some(if let Some(handle) = hit_handle(crop, point, HANDLE_SIZE / rect.width().min(rect.height())) {
-                CropDrag::Resize { handle, crop }
-            } else if contains(crop, point) {
-                CropDrag::Move { start: point, crop }
-            } else {
-                CropDrag::Draw { start: point }
-            });
+        if response.drag_started() && let Some(point) = pointer {
+            let region = self.region(); self.region_drag = Some(if let Some(handle) = hit_handle(region, point, HANDLE_SIZE / rect.width().min(rect.height())) { RegionDrag::Resize { handle, region } } else { RegionDrag::Move { start: point, region } });
         }
-        if response.dragged()
-            && let (Some(drag), Some(point)) = (self.crop_drag, pointer)
-        {
-            let crop = match drag {
-                CropDrag::Move { start, crop } => move_crop(crop, [point[0] - start[0], point[1] - start[1]]),
-                CropDrag::Resize { handle, crop } => resize_crop(crop, handle, point),
-                CropDrag::Draw { start } => draw_crop(start, point),
-            };
-            self.update_viewport(|v| v.set_crop(crop));
+        if response.dragged() && let (Some(drag), Some(point)) = (self.region_drag, pointer) {
+            let region = match drag { RegionDrag::Move { start, region } => region.moved([point[0] - start[0], point[1] - start[1]]), RegionDrag::Resize { handle, region } => region.resized(handle, point) };
+            self.update_region(|current| *current = region);
         }
-        if response.drag_stopped() {
-            self.crop_drag = None;
-        }
-        if response.hovered() {
-            response.ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
-        }
+        if response.drag_stopped() { self.region_drag = None; }
+        if response.double_clicked() { self.reset(); }
+        if response.hovered() { self.zoom_response(response, self.region(), |_, point| normalized_point(rect, point)); self.editor_cursor(response, rect); }
+        self.paint_region_overlay(ui, rect, self.region());
     }
-
-    fn paint_crop_overlay(&self, ui: &egui::Ui, rect: Rect, crop: Crop) {
-        let crop_rect = normalized_rect(rect, crop);
-        let shade = Color32::from_black_alpha(150);
-        let painter = ui.painter();
-        painter.rect_filled(Rect::from_min_max(rect.min, Pos2::new(rect.max.x, crop_rect.min.y)), 0.0, shade);
-        painter.rect_filled(Rect::from_min_max(Pos2::new(rect.min.x, crop_rect.max.y), rect.max), 0.0, shade);
-        painter.rect_filled(Rect::from_min_max(Pos2::new(rect.min.x, crop_rect.min.y), Pos2::new(crop_rect.min.x, crop_rect.max.y)), 0.0, shade);
-        painter.rect_filled(Rect::from_min_max(Pos2::new(crop_rect.max.x, crop_rect.min.y), Pos2::new(rect.max.x, crop_rect.max.y)), 0.0, shade);
-        painter.rect_stroke(crop_rect, 0.0, Stroke::new(2.0, self.palette.accent), egui::StrokeKind::Inside);
-        for (_, point) in handles(crop) {
-            let center = point_in(rect, point);
-            let handle = Rect::from_center_size(center, Vec2::splat(HANDLE_SIZE));
-            painter.rect_filled(handle, 2.0, self.palette.surface);
-            painter.rect_stroke(handle, 2.0, Stroke::new(1.0, self.palette.accent), egui::StrokeKind::Inside);
-        }
+    fn navigate_output(&mut self, response: &egui::Response, rect: Rect) {
+        if response.dragged() { let delta = response.drag_delta(); self.update_region(|region| region.pan_by([-delta.x / rect.width(), -delta.y / rect.height()])); }
+        if response.double_clicked() { self.reset(); }
+        if response.hovered() { self.zoom_response(response, self.region(), |region, point| output_anchor(rect, region, self.source_size, point)); if response.dragged() { response.ctx.set_cursor_icon(egui::CursorIcon::Grabbing); } else { response.ctx.set_cursor_icon(egui::CursorIcon::Grab); } }
     }
-
+    fn zoom_response(&self, response: &egui::Response, region: Region, anchor: impl Fn(Region, Pos2) -> [f32; 2]) {
+        let scroll = response.ctx.input(|input| input.smooth_scroll_delta.y);
+        if scroll != 0.0 && let Some(pointer) = response.hover_pos() { let point = anchor(region, pointer); self.update_region(|current| current.scale_at((scroll * SCROLL_ZOOM_SPEED).exp(), point)); }
+    }
+    fn editor_cursor(&self, response: &egui::Response, rect: Rect) {
+        let Some(pointer) = response.hover_pos() else { return }; let region = self.region();
+        let icon = match hit_handle(region, normalized_point(rect, pointer), HANDLE_SIZE / rect.width().min(rect.height())) {
+            Some(Handle::North | Handle::South) => egui::CursorIcon::ResizeVertical,
+            Some(Handle::East | Handle::West) => egui::CursorIcon::ResizeHorizontal,
+            Some(Handle::NorthWest | Handle::SouthEast) => egui::CursorIcon::ResizeNwSe,
+            Some(Handle::NorthEast | Handle::SouthWest) => egui::CursorIcon::ResizeNeSw,
+            None if contains(region, normalized_point(rect, pointer)) => if response.dragged() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab },
+            None => egui::CursorIcon::Default,
+        }; response.ctx.set_cursor_icon(icon);
+    }
+    fn paint_region_overlay(&self, ui: &egui::Ui, rect: Rect, region: Region) {
+        let selected = normalized_rect(rect, region); let shade = Color32::from_black_alpha(150); let painter = ui.painter();
+        painter.rect_filled(Rect::from_min_max(rect.min, Pos2::new(rect.max.x, selected.min.y)), 0.0, shade); painter.rect_filled(Rect::from_min_max(Pos2::new(rect.min.x, selected.max.y), rect.max), 0.0, shade);
+        painter.rect_filled(Rect::from_min_max(Pos2::new(rect.min.x, selected.min.y), Pos2::new(selected.min.x, selected.max.y)), 0.0, shade); painter.rect_filled(Rect::from_min_max(Pos2::new(selected.max.x, selected.min.y), Pos2::new(rect.max.x, selected.max.y)), 0.0, shade);
+        painter.rect_stroke(selected, 0.0, Stroke::new(2.0, self.palette.accent), egui::StrokeKind::Inside);
+        for (_, point) in handles(region) { let handle = Rect::from_center_size(point_in(rect, point), Vec2::splat(HANDLE_SIZE)); painter.rect_filled(handle, 2.0, self.palette.surface); painter.rect_stroke(handle, 2.0, Stroke::new(1.0, self.palette.accent), egui::StrokeKind::Inside); }
+    }
     fn toolbar(&mut self, ui: &mut egui::Ui, preview_rect: Rect) {
-        let now = Instant::now();
-        if now >= self.toolbar_until {
-            return;
-        }
-        let remaining = self.toolbar_until - now;
-        let fade = (remaining.as_secs_f32() / TOOLBAR_FADE.as_secs_f32()).clamp(0.0, 1.0);
-        ui.ctx().request_repaint_after(remaining);
-        let palette = self.palette.clone();
-        let tool = &mut self.tool;
-        let reset = &self.engine.shared.viewport;
-        egui::Area::new(egui::Id::unique("video_toolbar"))
-            .fixed_pos(preview_rect.min + Vec2::splat(12.0))
-            .show(ui.ctx(), |ui| {
-                egui::Frame::new()
-                    .fill(palette.bg.gamma_multiply(0.92).linear_multiply(fade))
-                    .stroke(Stroke::new(1.0, palette.surface.linear_multiply(fade)))
-                    .corner_radius(6.0)
-                    .inner_margin(6.0)
-                    .show(ui, |ui| {
-                        ui.visuals_mut().override_text_color = Some(palette.fg.linear_multiply(fade));
-                        ui.horizontal(|ui| {
-                            let move_button = egui::Button::new("Move/Zoom").fill(if *tool == Tool::MoveZoom { palette.accent } else { palette.surface }.linear_multiply(fade));
-                            if ui.add(move_button).clicked() {
-                                *tool = Tool::MoveZoom;
-                            }
-                            let crop_button = egui::Button::new("Crop").fill(if *tool == Tool::Crop { palette.accent } else { palette.surface }.linear_multiply(fade));
-                            if ui.add(crop_button).clicked() {
-                                *tool = Tool::Crop;
-                            }
-                            if ui.add(egui::Button::new("Reset").fill(palette.surface.linear_multiply(fade))).clicked() {
-                                reset.lock().unwrap().reset();
-                            }
-                        });
-                    });
-            });
+        let now = Instant::now(); if now >= self.toolbar_until { return; } let remaining = self.toolbar_until - now; let fade = (remaining.as_secs_f32() / TOOLBAR_FADE.as_secs_f32()).clamp(0.0, 1.0); ui.ctx().request_repaint_after(remaining);
+        let palette = self.palette.clone(); let mode = self.mode; let mut selected = None;
+        egui::Area::new(egui::Id::unique("video_toolbar")).fixed_pos(preview_rect.min + Vec2::splat(12.0)).show(ui.ctx(), |ui| egui::Frame::new().fill(palette.bg.gamma_multiply(0.92).linear_multiply(fade)).stroke(Stroke::new(1.0, palette.surface.linear_multiply(fade))).corner_radius(6.0).inner_margin(6.0).show(ui, |ui| { ui.visuals_mut().override_text_color = Some(palette.fg.linear_multiply(fade)); ui.horizontal(|ui| { let label = if mode == PreviewMode::Editor { "Output" } else { "Editor" }; if ui.add(egui::Button::new(label).fill(palette.surface.linear_multiply(fade))).clicked() { selected = Some(if mode == PreviewMode::Editor { PreviewMode::Output } else { PreviewMode::Editor }); } let reset_clicked = ui.add(egui::Button::new("Reset").fill(palette.surface.linear_multiply(fade))).clicked(); if reset_clicked { self.reset(); } }); }));
+        if let Some(mode) = selected { self.set_mode(mode); }
     }
 }
 
-impl eframe::App for App {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        let ctx = &ui.ctx().clone();
-        if self.last_theme_poll.elapsed() >= THEME_POLL {
-            self.last_theme_poll = Instant::now();
-            self.apply_theme(ctx, false);
-        }
-        ctx.request_repaint_after(THEME_POLL);
-        self.upload_frame(ctx);
+impl eframe::App for App { fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) { let ctx = ui.ctx().clone(); if self.last_theme_poll.elapsed() >= THEME_POLL { self.last_theme_poll = Instant::now(); self.apply_theme(&ctx, false); } ctx.request_repaint_after(THEME_POLL); self.upload_frame(&ctx); egui::Panel::right("controls").resizable(false).exact_size(260.0).show(ui, |ui| self.controls(ui)); egui::CentralPanel::default().show(ui, |ui| self.preview(ui)); } }
 
-        egui::Panel::right("controls").resizable(false).exact_size(260.0).show(ui, |ui| {
-            self.controls(ui);
-        });
-        egui::CentralPanel::default().show(ui, |ui| self.preview(ui));
-    }
+fn set_texture(ctx: &egui::Context, slot: &mut Option<TextureHandle>, name: &str, image: ColorImage) { match slot { Some(texture) => texture.set(image, TextureOptions::LINEAR), None => *slot = Some(ctx.load_texture(name, image, TextureOptions::LINEAR)) } }
+fn full_uv() -> Rect { Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)) }
+fn normalized_point(rect: Rect, point: Pos2) -> [f32; 2] { let local = (point - rect.min) / rect.size(); [local.x.clamp(0.0, 1.0), local.y.clamp(0.0, 1.0)] }
+fn point_in(rect: Rect, point: [f32; 2]) -> Pos2 { rect.min + rect.size() * Vec2::new(point[0], point[1]) }
+fn normalized_rect(rect: Rect, region: Region) -> Rect { Rect::from_min_size(point_in(rect, [region.x, region.y]), rect.size() * Vec2::new(region.width, region.height)) }
+fn output_anchor(rect: Rect, region: Region, source_size: [u32; 2], pointer: Pos2) -> [f32; 2] {
+    let source_aspect = source_size[0] as f32 / source_size[1].max(1) as f32; let aspect = source_aspect * region.width / region.height;
+    let content = if rect.aspect_ratio() > aspect { Rect::from_center_size(rect.center(), Vec2::new(rect.height() * aspect, rect.height())) } else { Rect::from_center_size(rect.center(), Vec2::new(rect.width(), rect.width() / aspect)) };
+    let local = normalized_point(content, pointer); [region.x + local[0] * region.width, region.y + local[1] * region.height]
 }
-
-fn set_texture(ctx: &egui::Context, slot: &mut Option<TextureHandle>, name: &str, image: ColorImage) {
-    match slot {
-        Some(texture) => texture.set(image, TextureOptions::LINEAR),
-        None => *slot = Some(ctx.load_texture(name, image, TextureOptions::LINEAR)),
-    }
-}
-
-fn full_uv() -> Rect {
-    Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0))
-}
-
-/// Pointer position inside `rect`, normalized to 0..=1.
-fn anchor_in(rect: Rect, pointer: Pos2) -> Pos2 {
-    let point = normalized_point(rect, pointer);
-    Pos2::new(point[0], point[1])
-}
-
-fn normalized_point(rect: Rect, point: Pos2) -> [f32; 2] {
-    let local = (point - rect.min) / rect.size();
-    [local.x.clamp(0.0, 1.0), local.y.clamp(0.0, 1.0)]
-}
-
-fn point_in(rect: Rect, point: [f32; 2]) -> Pos2 {
-    rect.min + rect.size() * Vec2::new(point[0], point[1])
-}
-
-fn normalized_rect(rect: Rect, crop: Crop) -> Rect {
-    Rect::from_min_size(point_in(rect, [crop.x, crop.y]), rect.size() * Vec2::new(crop.width, crop.height))
-}
-
-fn contains(crop: Crop, point: [f32; 2]) -> bool {
-    point[0] >= crop.x && point[0] <= crop.right() && point[1] >= crop.y && point[1] <= crop.bottom()
-}
-
-fn status_line(ui: &mut egui::Ui, label: &str, status: &Result<String, String>, palette: &Palette) {
-    match status {
-        Ok(text) => ui.label(format!("{label}: {text}")),
-        Err(error) => ui.colored_label(palette.urgent, format!("{label}: {error}")),
-    };
-}
+fn status_line(ui: &mut egui::Ui, label: &str, status: &Result<String, String>, palette: &Palette) { match status { Ok(text) => { ui.label(format!("{label}: {text}")); }, Err(error) => { ui.colored_label(palette.urgent, format!("{label}: {error}")); } }; }

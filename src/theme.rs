@@ -147,6 +147,11 @@ impl ThemeWatcher {
         &self.path
     }
 
+    /// Forgets the last observed palette so the next poll reloads it.
+    pub fn reload(&mut self) {
+        self.seen = None;
+    }
+
     /// Returns the palette the first time it is called and whenever the resolved file
     /// (a preset switch) or its modification time changed since the last call.
     /// Returns `None` when nothing changed or the file can't be read.

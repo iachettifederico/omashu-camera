@@ -34,13 +34,15 @@ Options (`cargo run --release -- --help`):
 
 ## Controls
 
-- Move the pointer over the video to reveal its toolbar. Choose **Move/Zoom** to **drag**
-  to pan, **scroll** to zoom toward the pointer, and **double-click** to reset the view.
-- Choose **Crop** to edit directly on the video: it shows the whole source with the outside
-  darkened. Drag inside the crop to move it, drag any of its eight handles to resize it, or
-  drag outside it to draw a new crop. The toolbar **Reset** clears both crop and view.
-- The side panel retains zoom and pan sliders, a **Reset** button, and a source thumbnail that
-  outlines both the crop and the visible area.
+- The app starts in **Editor** mode: the whole camera frame is visible, with the area outside
+  the output region darkened. Drag inside the region to move it, drag any of its eight handles
+  to resize it, **scroll** to zoom toward the pointer, and **double-click** to reset it.
+- Move the pointer over the video to reveal the floating toolbar. Use it to switch between
+  **Editor** and **Output** (the exact letterboxed virtual-camera frame) and to **Reset**.
+  In Output mode, drag to pan and scroll to zoom toward the pointer; black bars are mapped
+  correctly to the output region.
+- The side panel retains zoom and pan sliders, **Reset**, **Reload theme**, and a source
+  thumbnail that outlines the single output region.
 - The status lines show the camera, the virtual camera (in red when it can't be opened;
   the app keeps retrying), and the frame rate.
 

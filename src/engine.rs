@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use crate::device::{Camera, VirtualCamera};
 use crate::pipeline::{crop_fit_rgb, crop_scale_rgb, rgb_to_yuyv};
-use crate::viewport::Viewport;
+use crate::viewport::Region;
 
 /// Size of the overview thumbnail of the uncropped camera frame.
 pub const OVERVIEW_WIDTH: u32 = 320;
@@ -28,14 +28,24 @@ pub struct Config {
     pub fps: u32,
 }
 
-/// One processed frame for the GUI.
+/// Which camera image the GUI currently needs.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PreviewMode {
+    #[default]
+    Editor,
+    Output,
+}
+
+/// One frame for the GUI. `preview` is full resolution in editor mode and the
+/// letterboxed virtual-camera output in output mode.
 pub struct Frame {
-    /// The cropped and scaled output, `width` x `height`, RGB24.
-    pub output: Vec<u8>,
+    pub preview: Vec<u8>,
     /// The whole camera frame, `OVERVIEW_WIDTH` x `OVERVIEW_HEIGHT`, RGB24.
     pub overview: Vec<u8>,
     pub width: u32,
     pub height: u32,
+    pub source_width: u32,
+    pub source_height: u32,
 }
 
 #[derive(Debug, Clone)]
@@ -56,7 +66,8 @@ impl Default for Status {
 /// State shared between the GUI and the capture thread.
 #[derive(Default)]
 pub struct Shared {
-    pub viewport: Mutex<Viewport>,
+    pub region: Mutex<Region>,
+    pub preview_mode: Mutex<PreviewMode>,
     pub frame: Mutex<Option<Frame>>,
     pub status: Mutex<Status>,
     stop: AtomicBool,
@@ -121,11 +132,14 @@ fn stream(config: &Config, shared: &Shared, on_frame: &dyn Fn(), camera: &Camera
             Err(_) => return true,
         };
 
-        let viewport = *shared.viewport.lock().unwrap();
-        let rect = viewport.crop_rect(rgb.width, rgb.height);
+        let region = *shared.region.lock().unwrap();
+        let rect = region.source_rect(rgb.width, rgb.height);
+        // The virtual camera always needs this output; only the selected preview is retained.
         let processed = crop_fit_rgb(&rgb.data, rgb.width, rgb.height, rect, config.width, config.height);
-        let full = viewport_full(rgb.width, rgb.height);
-        let overview = crop_scale_rgb(&rgb.data, rgb.width, rgb.height, full, OVERVIEW_WIDTH, OVERVIEW_HEIGHT);
+        let overview = crop_scale_rgb(
+            &rgb.data, rgb.width, rgb.height,
+            Region::full().source_rect(rgb.width, rgb.height), OVERVIEW_WIDTH, OVERVIEW_HEIGHT,
+        );
 
         if output.is_none() && Instant::now() >= next_output_attempt {
             match VirtualCamera::open(&config.output, config.width, config.height, config.fps) {
@@ -156,16 +170,19 @@ fn stream(config: &Config, shared: &Shared, on_frame: &dyn Fn(), camera: &Camera
             fps_since = Instant::now();
         }
 
-        *shared.frame.lock().unwrap() =
-            Some(Frame { output: processed, overview, width: config.width, height: config.height });
+        let mode = *shared.preview_mode.lock().unwrap();
+        let (preview, width, height) = match mode {
+            PreviewMode::Editor => (rgb.data, rgb.width, rgb.height),
+            PreviewMode::Output => (processed, config.width, config.height),
+        };
+        *shared.frame.lock().unwrap() = Some(Frame {
+            preview, overview, width, height, source_width: rgb.width, source_height: rgb.height,
+        });
         on_frame();
         true
     })
 }
 
-fn viewport_full(width: u32, height: u32) -> crate::viewport::CropRect {
-    Viewport::default().crop_rect(width, height)
-}
 
 fn sleep_unless_stopped(shared: &Shared, duration: Duration) {
     let until = Instant::now() + duration;

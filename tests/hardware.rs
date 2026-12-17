@@ -4,8 +4,8 @@
 use omashu_camera::device::{Camera, VirtualCamera};
 use std::time::{Duration, Instant};
 
-use omashu_camera::pipeline::{crop_scale_rgb, rgb_to_yuyv};
-use omashu_camera::viewport::Viewport;
+use omashu_camera::pipeline::{crop_fit_rgb, crop_scale_rgb, rgb_to_yuyv};
+use omashu_camera::viewport::Region;
 
 #[test]
 #[ignore = "needs a webcam on /dev/video0"]
@@ -13,16 +13,16 @@ fn camera_streams_decoded_mjpeg_frames() {
     let camera = Camera::open("/dev/video0", 1280, 720, 30).expect("camera opens");
     let mut frames = 0;
     let mut work = Duration::ZERO;
-    let mut viewport = Viewport::default();
-    viewport.set_zoom(2.0);
+    let mut region = Region::full();
+    region.set_zoom(2.0);
     camera
         .stream(|frame| {
             let started = Instant::now();
             let frame = frame.expect("frame decodes");
             // Same per-frame work as the engine: crop + scale, overview, YUYV.
-            let rect = viewport.crop_rect(frame.width, frame.height);
-            let out = crop_scale_rgb(&frame.data, frame.width, frame.height, rect, 1280, 720);
-            let full = Viewport::default().crop_rect(frame.width, frame.height);
+            let rect = region.source_rect(frame.width, frame.height);
+            let out = crop_fit_rgb(&frame.data, frame.width, frame.height, rect, 1280, 720);
+            let full = Region::full().source_rect(frame.width, frame.height);
             let _ = crop_scale_rgb(&frame.data, frame.width, frame.height, full, 320, 180);
             let _ = rgb_to_yuyv(&out, 1280, 720);
             work += started.elapsed();
