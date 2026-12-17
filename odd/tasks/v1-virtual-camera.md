@@ -18,11 +18,11 @@ themed from the omashu_os palette. Filters are a later phase.
 
 ## Tasks
 
-- T1 [S1-S4] Scaffold: git, Cargo project, Nix devShell (libclang, GUI runtime libs), deps build. Route: inline. Commit: pending
-- T2 [S1, S4.2] Viewport math (zoom/pan → crop rect, clamping) and frame pipeline (crop+scale, RGB→YUYV) with tests. Route: inline. Commit: pending
-- T3 [S3, S4.4] Palette parser, egui visuals mapping, live reload on theme switch, with tests. Route: inline. Commit: pending
-- T4 [S4.1, S4.3] Capture (V4L2 MJPEG decode) and output device writer. Route: inline. Commit: pending
-- T5 [S2, S4.2] GUI: preview, drag pan, scroll zoom, sliders, reset, device status. Route: inline. Commit: pending
+- T1 [S1-S4] Scaffold: git, Cargo project, Nix devShell (libclang, GUI runtime libs), deps build. Route: inline. Commit: da64fb1
+- T2 [S1, S4.2] Viewport math (zoom/pan → crop rect, clamping) and frame pipeline (crop+scale, RGB→YUYV) with tests. Route: inline. Commit: da64fb1
+- T3 [S3, S4.4] Palette parser, egui visuals mapping, live reload on theme switch, with tests. Route: inline. Commit: see git log (T3-T5 commit)
+- T4 [S4.1, S4.3] Capture (V4L2 MJPEG decode) and output device writer. Route: inline. Commit: see git log (T3-T5 commit)
+- T5 [S2, S4.2] GUI: preview, drag pan, scroll zoom, sliders, reset, device status. Route: inline. Commit: see git log (T3-T5 commit)
 - T6 [S1-S4] Verify: tests, clippy, live capture smoke; end-to-end virtual camera after reboot. Route: inline. Commit: pending
 
 ## Log
@@ -33,3 +33,5 @@ themed from the omashu_os palette. Filters are a later phase.
 - L4 (user): "check ~/omashu_os to see what am I using in my ui and choose the toolkit that adapts better to it". Finding: omashu_os themes every app from `config/themes/<preset>/palette.conf` through per-app adapters; the active preset is the symlink `~/.local/state/omashu_os/theme/current`. Chose egui.
 - L5 (evidence): Genius Webcam at /dev/video0 does 1080p/720p at 30 fps only as MJPG; YUYV is 30 fps only up to 640×480. v4l2loopback is configured (video_nr=10, "Omashu Camera", exclusive_caps=1) but needs a reboot to load.
 - L6 (user): "yes, implement it"
+- L7 (evidence): 23 unit tests green (viewport, pipeline, palette); clippy clean. Hardware: 30 MJPEG frames from /dev/video0 decoded at 1280x720; decode + crop/scale + overview + YUYV averages 11 ms/frame in release (15 ms dev) against a 33 ms budget. GUI launched under Hyprland: live 30 fps preview, IR Black palette applied, virtual camera error shown because /dev/video10 needs a reboot.
+- L8 (pending): virtual camera output (hardware test `virtual_camera_accepts_yuyv_frames`) and seeing "Omashu Camera" in another app need the reboot. Drag/scroll/double-click wiring is not yet exercised by a human.

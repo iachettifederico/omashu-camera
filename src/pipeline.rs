@@ -53,10 +53,10 @@ fn axis_samples(start: u32, len: u32, dst_len: u32) -> Vec<(usize, usize, u32)> 
 /// Converts packed RGB24 to packed YUYV 4:2:2 (BT.601, limited range).
 /// `width` must be even.
 pub fn rgb_to_yuyv(rgb: &[u8], width: u32, height: u32) -> Vec<u8> {
-    debug_assert!(width % 2 == 0, "YUYV needs an even width");
+    debug_assert!(width.is_multiple_of(2), "YUYV needs an even width");
     debug_assert_eq!(rgb.len(), (width * height * 3) as usize);
     let mut out = Vec::with_capacity((width * height * 2) as usize);
-    for pair in rgb.chunks_exact(6) {
+    for pair in rgb.as_chunks::<6>().0 {
         let (r0, g0, b0) = (pair[0] as i32, pair[1] as i32, pair[2] as i32);
         let (r1, g1, b1) = (pair[3] as i32, pair[4] as i32, pair[5] as i32);
         // Chroma is shared by the two pixels, so it uses their average color.

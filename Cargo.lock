@@ -1852,6 +1852,7 @@ dependencies = [
  "eframe",
  "egui",
  "v4l",
+ "zune-core",
  "zune-jpeg",
 ]
 
