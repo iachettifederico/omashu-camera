@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 use egui::{Color32, ColorImage, Pos2, Rect, Sense, Stroke, TextureHandle, TextureOptions, Vec2};
-use crate::crop_edit::{contains, handles, hit_handle, Handle};
+use crate::crop_edit::{contains, handles, hit_handle, screen_to_source, source_to_screen, Handle};
 use crate::engine::{Engine, PreviewMode, OVERVIEW_HEIGHT, OVERVIEW_WIDTH};
 use crate::theme::{Palette, ThemeWatcher};
 use crate::viewport::{Region, MAX_ZOOM};
@@ -18,13 +18,13 @@ enum RegionDrag { Move { start: [f32; 2], region: Region }, Resize { handle: Han
 pub struct App {
     engine: Engine, preview: Option<TextureHandle>, overview: Option<TextureHandle>,
     theme: Option<ThemeWatcher>, palette: Palette, last_theme_poll: Instant,
-    mode: PreviewMode, region_drag: Option<RegionDrag>, toolbar_until: Instant,
+    mode: PreviewMode, mirrored: bool, region_drag: Option<RegionDrag>, toolbar_until: Instant,
     source_size: [u32; 2],
 }
 
 impl App {
     pub fn new(ctx: &egui::Context, engine: Engine, theme: Option<ThemeWatcher>) -> Self {
-        let mut app = Self { engine, preview: None, overview: None, theme, palette: Palette::default(), last_theme_poll: Instant::now(), mode: PreviewMode::Editor, region_drag: None, toolbar_until: Instant::now(), source_size: [1, 1] };
+        let mut app = Self { engine, preview: None, overview: None, theme, palette: Palette::default(), last_theme_poll: Instant::now(), mode: PreviewMode::Editor, mirrored: false, region_drag: None, toolbar_until: Instant::now(), source_size: [1, 1] };
         app.apply_theme(ctx, true); app
     }
     fn apply_theme(&mut self, ctx: &egui::Context, force: bool) {
@@ -60,7 +60,7 @@ impl App {
         if let Some(texture) = &self.overview {
             let width = ui.available_width(); let size = Vec2::new(width, width * OVERVIEW_HEIGHT as f32 / OVERVIEW_WIDTH as f32);
             let (rect, _) = ui.allocate_exact_size(size, Sense::hover()); ui.painter().image(texture.id(), rect, full_uv(), Color32::WHITE);
-            ui.painter().rect_stroke(normalized_rect(rect, self.region()), 0.0, Stroke::new(2.0, self.palette.accent), egui::StrokeKind::Inside);
+            ui.painter().rect_stroke(normalized_rect(rect, self.region(), false), 0.0, Stroke::new(2.0, self.palette.accent), egui::StrokeKind::Inside);
         }
         let region = self.region(); ui.small(format!("Output region: {:.0}% × {:.0}%", region.width * 100.0, region.height * 100.0));
         ui.add_space(12.0); ui.separator(); let status = self.engine.shared.status.lock().unwrap().clone();
@@ -79,12 +79,12 @@ impl App {
         let size = if available.x / available.y > aspect { Vec2::new(available.y * aspect, available.y) } else { Vec2::new(available.x, available.x / aspect) };
         let rect = Rect::from_center_size(ui.max_rect().center(), size); let response = ui.allocate_rect(rect, Sense::click_and_drag());
         if response.hovered() { self.toolbar_until = Instant::now() + TOOLBAR_FADE; }
-        ui.painter().image(preview.id(), rect, full_uv(), Color32::WHITE);
+        ui.painter().image(preview.id(), rect, preview_uv(self.mirrored), Color32::WHITE);
         match self.mode { PreviewMode::Editor => self.edit_region(ui, &response, rect), PreviewMode::Output => self.navigate_output(&response, rect) }
         self.toolbar(ui, rect);
     }
     fn edit_region(&mut self, ui: &egui::Ui, response: &egui::Response, rect: Rect) {
-        let pointer = response.interact_pointer_pos().map(|point| normalized_point(rect, point));
+        let pointer = response.interact_pointer_pos().map(|point| screen_point_to_source(rect, point, Region::full(), self.mirrored));
         if response.drag_started() && let Some(point) = pointer {
             let region = self.region(); self.region_drag = Some(if let Some(handle) = hit_handle(region, point, HANDLE_SIZE / rect.width().min(rect.height())) { RegionDrag::Resize { handle, region } } else { RegionDrag::Move { start: point, region } });
         }
@@ -94,13 +94,17 @@ impl App {
         }
         if response.drag_stopped() { self.region_drag = None; }
         if response.double_clicked() { self.reset(); }
-        if response.hovered() { self.zoom_response(response, self.region(), |_, point| normalized_point(rect, point)); self.editor_cursor(response, rect); }
+        if response.hovered() { self.zoom_response(response, self.region(), |_, point| screen_point_to_source(rect, point, Region::full(), self.mirrored)); self.editor_cursor(response, rect); }
         self.paint_region_overlay(ui, rect, self.region());
     }
     fn navigate_output(&mut self, response: &egui::Response, rect: Rect) {
-        if response.dragged() { let delta = response.drag_delta(); self.update_region(|region| region.pan_by([-delta.x / rect.width(), -delta.y / rect.height()])); }
+        let region = self.region(); let content = output_content_rect(rect, region, self.source_size);
+        let pointer = response.interact_pointer_pos().map(|point| screen_point_to_source(content, point, region, self.mirrored));
+        if response.drag_started() && let Some(start) = pointer { self.region_drag = Some(RegionDrag::Move { start, region }); }
+        if response.dragged() && let (Some(RegionDrag::Move { start, region }), Some(point)) = (self.region_drag, pointer) { self.update_region(|current| *current = region.moved([point[0] - start[0], point[1] - start[1]])); }
+        if response.drag_stopped() { self.region_drag = None; }
         if response.double_clicked() { self.reset(); }
-        if response.hovered() { self.zoom_response(response, self.region(), |region, point| output_anchor(rect, region, self.source_size, point)); if response.dragged() { response.ctx.set_cursor_icon(egui::CursorIcon::Grabbing); } else { response.ctx.set_cursor_icon(egui::CursorIcon::Grab); } }
+        if response.hovered() { self.zoom_response(response, region, |region, point| output_anchor(rect, region, self.source_size, point, self.mirrored)); if response.dragged() { response.ctx.set_cursor_icon(egui::CursorIcon::Grabbing); } else { response.ctx.set_cursor_icon(egui::CursorIcon::Grab); } }
     }
     fn zoom_response(&self, response: &egui::Response, region: Region, anchor: impl Fn(Region, Pos2) -> [f32; 2]) {
         let scroll = response.ctx.input(|input| input.smooth_scroll_delta.y);
@@ -108,27 +112,41 @@ impl App {
     }
     fn editor_cursor(&self, response: &egui::Response, rect: Rect) {
         let Some(pointer) = response.hover_pos() else { return }; let region = self.region();
-        let icon = match hit_handle(region, normalized_point(rect, pointer), HANDLE_SIZE / rect.width().min(rect.height())) {
+        let point = screen_point_to_source(rect, pointer, Region::full(), self.mirrored);
+        let icon = match hit_handle(region, point, HANDLE_SIZE / rect.width().min(rect.height())) {
             Some(Handle::North | Handle::South) => egui::CursorIcon::ResizeVertical,
             Some(Handle::East | Handle::West) => egui::CursorIcon::ResizeHorizontal,
-            Some(Handle::NorthWest | Handle::SouthEast) => egui::CursorIcon::ResizeNwSe,
-            Some(Handle::NorthEast | Handle::SouthWest) => egui::CursorIcon::ResizeNeSw,
-            None if contains(region, normalized_point(rect, pointer)) => if response.dragged() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab },
+            Some(Handle::NorthWest | Handle::SouthEast) => if self.mirrored { egui::CursorIcon::ResizeNeSw } else { egui::CursorIcon::ResizeNwSe },
+            Some(Handle::NorthEast | Handle::SouthWest) => if self.mirrored { egui::CursorIcon::ResizeNwSe } else { egui::CursorIcon::ResizeNeSw },
+            None if contains(region, point) => if response.dragged() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab },
             None => egui::CursorIcon::Default,
         }; response.ctx.set_cursor_icon(icon);
     }
     fn paint_region_overlay(&self, ui: &egui::Ui, rect: Rect, region: Region) {
-        let selected = normalized_rect(rect, region); let shade = Color32::from_black_alpha(150); let painter = ui.painter();
+        let selected = normalized_rect(rect, region, self.mirrored); let shade = Color32::from_black_alpha(150); let painter = ui.painter();
         painter.rect_filled(Rect::from_min_max(rect.min, Pos2::new(rect.max.x, selected.min.y)), 0.0, shade); painter.rect_filled(Rect::from_min_max(Pos2::new(rect.min.x, selected.max.y), rect.max), 0.0, shade);
         painter.rect_filled(Rect::from_min_max(Pos2::new(rect.min.x, selected.min.y), Pos2::new(selected.min.x, selected.max.y)), 0.0, shade); painter.rect_filled(Rect::from_min_max(Pos2::new(selected.max.x, selected.min.y), Pos2::new(rect.max.x, selected.max.y)), 0.0, shade);
         painter.rect_stroke(selected, 0.0, Stroke::new(2.0, self.palette.accent), egui::StrokeKind::Inside);
-        for (_, point) in handles(region) { let handle = Rect::from_center_size(point_in(rect, point), Vec2::splat(HANDLE_SIZE)); painter.rect_filled(handle, 2.0, self.palette.surface); painter.rect_stroke(handle, 2.0, Stroke::new(1.0, self.palette.accent), egui::StrokeKind::Inside); }
+        for (_, point) in handles(region) { let handle = Rect::from_center_size(source_point_to_screen(rect, point, Region::full(), self.mirrored), Vec2::splat(HANDLE_SIZE)); painter.rect_filled(handle, 2.0, self.palette.surface); painter.rect_stroke(handle, 2.0, Stroke::new(1.0, self.palette.accent), egui::StrokeKind::Inside); }
     }
     fn toolbar(&mut self, ui: &mut egui::Ui, preview_rect: Rect) {
         let now = Instant::now(); if now >= self.toolbar_until { return; } let remaining = self.toolbar_until - now; let fade = (remaining.as_secs_f32() / TOOLBAR_FADE.as_secs_f32()).clamp(0.0, 1.0); ui.ctx().request_repaint_after(remaining);
-        let palette = self.palette.clone(); let mode = self.mode; let mut selected = None;
-        egui::Area::new(egui::Id::unique("video_toolbar")).fixed_pos(preview_rect.min + Vec2::splat(12.0)).show(ui.ctx(), |ui| egui::Frame::new().fill(palette.bg.gamma_multiply(0.92).linear_multiply(fade)).stroke(Stroke::new(1.0, palette.surface.linear_multiply(fade))).corner_radius(6.0).inner_margin(6.0).show(ui, |ui| { ui.visuals_mut().override_text_color = Some(palette.fg.linear_multiply(fade)); ui.horizontal(|ui| { let label = if mode == PreviewMode::Editor { "Output" } else { "Editor" }; if ui.add(egui::Button::new(label).fill(palette.surface.linear_multiply(fade))).clicked() { selected = Some(if mode == PreviewMode::Editor { PreviewMode::Output } else { PreviewMode::Editor }); } let reset_clicked = ui.add(egui::Button::new("Reset").fill(palette.surface.linear_multiply(fade))).clicked(); if reset_clicked { self.reset(); } }); }));
+        let palette = self.palette.clone(); let mode = self.mode; let mut selected = None; let mut mirrored = None;
+        egui::Area::new(egui::Id::unique("video_toolbar")).fixed_pos(preview_rect.min + Vec2::splat(12.0)).show(ui.ctx(), |ui| egui::Frame::new().fill(palette.bg.gamma_multiply(0.92).linear_multiply(fade)).stroke(Stroke::new(1.0, palette.surface.linear_multiply(fade))).corner_radius(6.0).inner_margin(6.0).show(ui, |ui| {
+            ui.visuals_mut().override_text_color = Some(palette.fg.linear_multiply(fade));
+            ui.horizontal(|ui| {
+                let label = if mode == PreviewMode::Editor { "Output" } else { "Editor" };
+                if ui.add(egui::Button::new(label).fill(palette.surface.linear_multiply(fade))).clicked() {
+                    selected = Some(if mode == PreviewMode::Editor { PreviewMode::Output } else { PreviewMode::Editor });
+                }
+                if ui.add(egui::Button::new("Mirror").selected(self.mirrored).fill(palette.surface.linear_multiply(fade))).clicked() {
+                    mirrored = Some(!self.mirrored);
+                }
+                if ui.add(egui::Button::new("Reset").fill(palette.surface.linear_multiply(fade))).clicked() { self.reset(); }
+            });
+        }));
         if let Some(mode) = selected { self.set_mode(mode); }
+        if let Some(mirrored) = mirrored { self.mirrored = mirrored; }
     }
 }
 
@@ -136,12 +154,15 @@ impl eframe::App for App { fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut efra
 
 fn set_texture(ctx: &egui::Context, slot: &mut Option<TextureHandle>, name: &str, image: ColorImage) { match slot { Some(texture) => texture.set(image, TextureOptions::LINEAR), None => *slot = Some(ctx.load_texture(name, image, TextureOptions::LINEAR)) } }
 fn full_uv() -> Rect { Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)) }
+fn preview_uv(mirrored: bool) -> Rect { if mirrored { Rect::from_min_max(Pos2::new(1.0, 0.0), Pos2::new(0.0, 1.0)) } else { full_uv() } }
 fn normalized_point(rect: Rect, point: Pos2) -> [f32; 2] { let local = (point - rect.min) / rect.size(); [local.x.clamp(0.0, 1.0), local.y.clamp(0.0, 1.0)] }
 fn point_in(rect: Rect, point: [f32; 2]) -> Pos2 { rect.min + rect.size() * Vec2::new(point[0], point[1]) }
-fn normalized_rect(rect: Rect, region: Region) -> Rect { Rect::from_min_size(point_in(rect, [region.x, region.y]), rect.size() * Vec2::new(region.width, region.height)) }
-fn output_anchor(rect: Rect, region: Region, source_size: [u32; 2], pointer: Pos2) -> [f32; 2] {
+fn screen_point_to_source(rect: Rect, point: Pos2, visible: Region, mirrored: bool) -> [f32; 2] { screen_to_source(normalized_point(rect, point), visible, mirrored) }
+fn source_point_to_screen(rect: Rect, point: [f32; 2], visible: Region, mirrored: bool) -> Pos2 { point_in(rect, source_to_screen(point, visible, mirrored)) }
+fn normalized_rect(rect: Rect, region: Region, mirrored: bool) -> Rect { Rect::from_two_pos(source_point_to_screen(rect, [region.x, region.y], Region::full(), mirrored), source_point_to_screen(rect, [region.right(), region.bottom()], Region::full(), mirrored)) }
+fn output_content_rect(rect: Rect, region: Region, source_size: [u32; 2]) -> Rect {
     let source_aspect = source_size[0] as f32 / source_size[1].max(1) as f32; let aspect = source_aspect * region.width / region.height;
-    let content = if rect.aspect_ratio() > aspect { Rect::from_center_size(rect.center(), Vec2::new(rect.height() * aspect, rect.height())) } else { Rect::from_center_size(rect.center(), Vec2::new(rect.width(), rect.width() / aspect)) };
-    let local = normalized_point(content, pointer); [region.x + local[0] * region.width, region.y + local[1] * region.height]
+    if rect.aspect_ratio() > aspect { Rect::from_center_size(rect.center(), Vec2::new(rect.height() * aspect, rect.height())) } else { Rect::from_center_size(rect.center(), Vec2::new(rect.width(), rect.width() / aspect)) }
 }
+fn output_anchor(rect: Rect, region: Region, source_size: [u32; 2], pointer: Pos2, mirrored: bool) -> [f32; 2] { screen_point_to_source(output_content_rect(rect, region, source_size), pointer, region, mirrored) }
 fn status_line(ui: &mut egui::Ui, label: &str, status: &Result<String, String>, palette: &Palette) { match status { Ok(text) => { ui.label(format!("{label}: {text}")); }, Err(error) => { ui.colored_label(palette.urgent, format!("{label}: {error}")); } }; }

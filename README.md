@@ -38,7 +38,8 @@ Options (`cargo run --release -- --help`):
   the output region darkened. Drag inside the region to move it, drag any of its eight handles
   to resize it, **scroll** to zoom toward the pointer, and **double-click** to reset it.
 - Move the pointer over the video to reveal the floating toolbar. Use it to switch between
-  **Editor** and **Output** (the exact letterboxed virtual-camera frame) and to **Reset**.
+  **Editor** and **Output** (the exact letterboxed virtual-camera frame), toggle **Mirror**,
+  and **Reset**. Mirror flips only this in-app preview; it never changes the virtual camera.
   In Output mode, drag to pan and scroll to zoom toward the pointer; black bars are mapped
   correctly to the output region.
 - The side panel retains zoom and pan sliders, **Reset**, **Reload theme**, and a source
