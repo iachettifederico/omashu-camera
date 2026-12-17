@@ -15,7 +15,7 @@ Builds on v1 (odd/tasks/v1-virtual-camera.md): viewport.rs, pipeline.rs, engine.
 ## Tasks
 
 - T1 [S1, S3] Crop model and letterboxed rendering: crop rect type, viewport inside the crop, fit-with-bars pixel pipeline; unit tests first. Route: worker. Commit: 7c92691
-- T2 [S2, S4, S5] Floating toolbar and on-video crop editing (handles, move, draw), side panel shows crop; README. Route: worker. Commit: pending
+- T2 [S2, S4, S5] Floating toolbar and on-video crop editing (handles, move, draw), side panel shows crop; README. Route: worker. Commit: 9d3d2bd
 - T3 [S1-S5] Verify: tests, clippy, ffmpeg frame from /dev/video10 with a crop shows bars; user checks the tools on the video. Route: inline. Commit: pending
 
 ## Log
@@ -25,3 +25,4 @@ Builds on v1 (odd/tasks/v1-virtual-camera.md): viewport.rs, pipeline.rs, engine.
 - L3 (decision): black bars now, blurred later; "fit/fill" toggle dropped because the bars already mean fit. Revisit if the user asks.
 - L4 (T1 evidence): RED `nix develop -c cargo test` exited 101 for missing crop APIs; GREEN 27 tests passed; `nix develop -c cargo clippy --all-targets` clean. Committed as 7c92691.
 - L5 (T2 evidence): RED `nix develop -c cargo test` exited 101 for missing crop-edit geometry; GREEN 31 tests passed (2 hardware ignored); `nix develop -c cargo clippy --all-targets` clean; release build passed.
+- L4 (evidence): 9d3d2bd committed by the parent after 31 tests green and clippy clean. App launched: virtual camera status OK (/dev/video10 1280x720), ffmpeg reads a frame. The toolbar could not be confirmed by screenshot (hover from `hyprctl dispatch movecursor` did not show it); pending the user check.
