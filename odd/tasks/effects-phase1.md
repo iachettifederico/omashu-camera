@@ -17,7 +17,7 @@ replacement) come later and build on this pipeline.
 
 ## Tasks
 
-- T1 [S2, S3, S5, S7] GPU effects module: wgpu device setup with error-reporting detection, WGSL shaders for the four effects, effect settings model with clamping and fixed order; unit tests for settings, and GPU tests (#[ignore], run locally) for each effect's output on small images. Route: worker. Commit: pending
+- T1 [S2, S3, S5, S7] GPU effects module: wgpu device setup with error-reporting detection, WGSL shaders for the four effects, effect settings model with clamping and fixed order; unit tests for settings, and GPU tests (#[ignore], run locally) for each effect's output on small images. Route: worker. Commit: see git log (T1)
 - T2 [S2-S6] Wire into engine and UI: Effects switch with disabled reason, per-effect controls in the side panel, live toggling, GPU failure fallback, Editor hint; README. Route: worker. Commit: pending
 - T3 [S1-S7] Verify: tests, clippy, CI-safe (GPU tests ignored), local GPU tests, per-frame timing with effects on the RTX 5070, ffmpeg frame from /dev/video10 with an effect, user check. Route: inline. Commit: pending
 
@@ -28,3 +28,5 @@ replacement) come later and build on this pipeline.
 - L3 (user): "maybe what we can do is have a switch that chooses cpu vs gpu and when cpu is enabled we disable effects"
 - L4 (user): "I like it, go ahead" (to: phase 1 = wgpu effects pipeline, Effects on/off switch with GPU detection, global blur/B&W/pixelate/tint, tests and timing).
 - L5 (evidence): GPU is an NVIDIA RTX 5070. eframe 0.38 already depends on wgpu (use `eframe::wgpu` to avoid a second wgpu version). The current CPU pipeline costs about 11 ms/frame of a 33 ms budget. CI runners and the Nix build sandbox have no GPU.
+- L6 (T1 evidence): Added GPU-only `effects` module using `eframe::wgpu`, reusable per-size ping-pong resources, settings/pass-order unit tests, and ignored RTX GPU-output/timing tests. `nix develop -c cargo test` passed (35 passed, 7 GPU ignored); `nix develop -c cargo test -- --ignored gpu` passed (7 passed) on NVIDIA GeForce RTX 5070; all four effects averaged 9.39 ms/frame at 1280x720. `nix develop -c cargo clippy --all-targets` and `nix develop -c cargo build --release` passed. Added `bytemuck` for POD GPU uniforms and `pollster` for headless async wgpu setup. Commit: pending.
+- L7 (parent verification): 35 tests + 7 GPU tests green on the RTX 5070, clippy clean; release timing 4.74 ms/frame for all four effects at 1280x720 (9.39 ms in a debug build).

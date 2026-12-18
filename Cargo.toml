@@ -8,9 +8,11 @@ repository = "https://github.com/iachettifederico/omashu-camera"
 
 [dependencies]
 anyhow = "1.0.105"
+bytemuck = { version = "1.25", features = ["derive"] }
 clap = { version = "4.6.10", features = ["derive"] }
 eframe = { version = "0.38.1", default-features = false, features = ["wgpu", "wayland", "x11", "default_fonts"] }
 egui = "0.38.1"
+pollster = "0.4"
 v4l = "0.14.0"
 zune-core = "0.5"
 zune-jpeg = "0.5.17"
