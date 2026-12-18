@@ -70,15 +70,15 @@ impl App {
         ui.add_enabled_ui(available && effects.enabled, |ui| {
             ui.checkbox(&mut effects.settings.pixelate.enabled, "Pixelate");
             ui.add_enabled_ui(effects.settings.pixelate.enabled, |ui| {
-                ui.add(egui::Slider::new(&mut effects.settings.pixelate.block_size, 1..=64).text("Block size"));
+                ui.label("Block size"); ui.add(egui::Slider::new(&mut effects.settings.pixelate.block_size, 1..=64));
             });
             ui.checkbox(&mut effects.settings.blur.enabled, "Blur");
             ui.add_enabled_ui(effects.settings.blur.enabled, |ui| {
-                ui.add(egui::Slider::new(&mut effects.settings.blur.radius, 0..=32).text("Radius (px)"));
+                ui.label("Radius (px)"); ui.add(egui::Slider::new(&mut effects.settings.blur.radius, 0..=32));
             });
             ui.checkbox(&mut effects.settings.black_and_white.enabled, "Black and white");
             ui.add_enabled_ui(effects.settings.black_and_white.enabled, |ui| {
-                ui.add(egui::Slider::new(&mut effects.settings.black_and_white.amount, 0.0..=1.0).text("Amount"));
+                ui.label("Amount"); ui.add(egui::Slider::new(&mut effects.settings.black_and_white.amount, 0.0..=1.0));
             });
             ui.checkbox(&mut effects.settings.tint.enabled, "Tint");
             ui.add_enabled_ui(effects.settings.tint.enabled, |ui| {
@@ -86,7 +86,7 @@ impl App {
                     ui.label("Color");
                     ui.color_edit_button_srgb(&mut effects.settings.tint.color);
                 });
-                ui.add(egui::Slider::new(&mut effects.settings.tint.strength, 0.0..=1.0).text("Strength"));
+                ui.label("Strength"); ui.add(egui::Slider::new(&mut effects.settings.tint.strength, 0.0..=1.0));
             });
         });
         if self.mode == PreviewMode::Editor && effects.enabled {
@@ -128,9 +128,11 @@ impl App {
 
     fn preview(&mut self, ui: &mut egui::Ui) {
         let Some(preview) = &self.preview else { ui.centered_and_justified(|ui| ui.label("Waiting for the camera…")); return };
-        let aspect = preview.aspect_ratio(); let available = ui.available_size();
+        // Fit inside the central panel only, and clip to it so the video never covers the side panel.
+        let area = ui.max_rect(); ui.set_clip_rect(area.intersect(ui.clip_rect()));
+        let aspect = preview.aspect_ratio(); let available = area.size();
         let size = if available.x / available.y > aspect { Vec2::new(available.y * aspect, available.y) } else { Vec2::new(available.x, available.x / aspect) };
-        let rect = Rect::from_center_size(ui.max_rect().center(), size); let response = ui.allocate_rect(rect, Sense::click_and_drag());
+        let rect = Rect::from_center_size(area.center(), size); let response = ui.allocate_rect(rect, Sense::click_and_drag());
         if response.hovered() { self.toolbar_until = Instant::now() + TOOLBAR_FADE; }
         ui.painter().image(preview.id(), rect, preview_uv(self.mirrored), Color32::WHITE);
         match self.mode { PreviewMode::Editor => self.edit_region(ui, &response, rect), PreviewMode::Output => self.navigate_output(&response, rect) }
@@ -203,7 +205,10 @@ impl App {
     }
 }
 
-impl eframe::App for App { fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) { let ctx = ui.ctx().clone(); if self.last_theme_poll.elapsed() >= THEME_POLL { self.last_theme_poll = Instant::now(); self.apply_theme(&ctx, false); } ctx.request_repaint_after(THEME_POLL); self.upload_frame(&ctx); egui::Panel::right("controls").resizable(false).exact_size(260.0).show(ui, |ui| self.controls(ui)); egui::CentralPanel::default().show(ui, |ui| self.preview(ui)); } }
+impl eframe::App for App { fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) { let ctx = ui.ctx().clone(); if self.last_theme_poll.elapsed() >= THEME_POLL { self.last_theme_poll = Instant::now(); self.apply_theme(&ctx, false); } ctx.request_repaint_after(THEME_POLL); self.upload_frame(&ctx); egui::Panel::right("controls").resizable(false).exact_size(260.0).show(ui, |ui| {
+            // Scroll instead of overflowing when the window is shorter than the controls.
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| self.controls(ui));
+        }); egui::CentralPanel::default().show(ui, |ui| self.preview(ui)); } }
 
 fn set_texture(ctx: &egui::Context, slot: &mut Option<TextureHandle>, name: &str, image: ColorImage) { match slot { Some(texture) => texture.set(image, TextureOptions::LINEAR), None => *slot = Some(ctx.load_texture(name, image, TextureOptions::LINEAR)) } }
 fn full_uv() -> Rect { Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)) }

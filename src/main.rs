@@ -48,7 +48,8 @@ fn main() -> Result<()> {
         viewport: egui::ViewportBuilder::default()
             .with_title("Omashu Camera")
             .with_app_id("omashu-camera")
-            .with_inner_size([1280.0, 640.0]),
+            .with_inner_size([1280.0, 640.0])
+            .with_min_inner_size([900.0, 520.0]),
         ..Default::default()
     };
     eframe::run_native(
