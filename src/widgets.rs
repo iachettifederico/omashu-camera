@@ -1,10 +1,71 @@
 //! Small, palette-aware widgets shared by the camera controls.
 
-use egui::{Color32, CornerRadius, Response, Sense, Stroke, Vec2, Widget};
+use std::ops::RangeInclusive;
+
+use egui::{Color32, CornerRadius, Id, Key, Modifiers, Response, Sense, Stroke, Ui, Vec2, Widget};
 
 use crate::theme::Palette;
 
 /// Palette colors for a toggle in its current state.
+pub(crate) trait SliderStep: Copy {
+    fn step(self, amount: Self, left_presses: usize, right_presses: usize, range: RangeInclusive<Self>) -> Self;
+}
+
+impl SliderStep for u32 {
+    fn step(self, amount: Self, left_presses: usize, right_presses: usize, range: RangeInclusive<Self>) -> Self {
+        self.saturating_sub(amount.saturating_mul(left_presses as u32))
+            .saturating_add(amount.saturating_mul(right_presses as u32))
+            .clamp(*range.start(), *range.end())
+    }
+}
+
+impl SliderStep for f32 {
+    fn step(self, amount: Self, left_presses: usize, right_presses: usize, range: RangeInclusive<Self>) -> Self {
+        (self + amount * (right_presses as f32 - left_presses as f32)).clamp(*range.start(), *range.end())
+    }
+}
+
+/// Applies counted left/right key presses to a slider value without changing its numeric type.
+pub(crate) fn slider_step<T: SliderStep>(value: T, step: T, left_presses: usize, right_presses: usize, range: RangeInclusive<T>) -> T {
+    value.step(step, left_presses, right_presses, range)
+}
+
+/// Adds a slider that retains keyboard focus and steps with horizontal arrow keys.
+pub(crate) fn stepped_slider<T: SliderStep>(
+    ui: &mut Ui,
+    id_source: impl std::hash::Hash + std::fmt::Debug,
+    value: &mut T,
+    range: RangeInclusive<T>,
+    step: T,
+    palette: &Palette,
+    add_slider: impl FnOnce(&mut Ui, &mut T, Id) -> Response,
+) -> Response {
+    ui.push_id(id_source, |ui| {
+        let id = ui.next_auto_id();
+        if ui.memory(|memory| memory.has_focus(id)) {
+            ui.memory_mut(|memory| memory.set_focus_lock_filter(id, egui::EventFilter { horizontal_arrows: true, ..Default::default() }));
+            let (left_presses, right_presses) = ui.input_mut(|input| {
+                (
+                    input.count_and_consume_key(Modifiers::NONE, Key::ArrowLeft),
+                    input.count_and_consume_key(Modifiers::NONE, Key::ArrowRight),
+                )
+            });
+            *value = slider_step(*value, step, left_presses, right_presses, range);
+        }
+
+        let response = add_slider(ui, value, id);
+        let focused = response.has_focus() || response.clicked() || response.drag_started();
+        if response.clicked() || response.drag_started() {
+            response.request_focus();
+        }
+        if focused {
+            ui.memory_mut(|memory| memory.set_focus_lock_filter(id, egui::EventFilter { horizontal_arrows: true, ..Default::default() }));
+            ui.painter().rect_stroke(response.rect.expand(2.0), 4.0, Stroke::new(2.0, palette.accent), egui::StrokeKind::Outside);
+        }
+        response
+    }).inner
+}
+
 pub fn toggle_colors(palette: &Palette, on: bool, enabled: bool) -> (Color32, Color32) {
     let track = if on { palette.accent } else { palette.border };
     let knob = if on { palette.bg } else { palette.fg };
@@ -80,5 +141,18 @@ mod tests {
         let (track, knob) = toggle_colors(&palette, true, false);
         assert_eq!(track, palette.accent.gamma_multiply(0.45));
         assert_eq!(knob, palette.bg.gamma_multiply(0.45));
+    }
+
+    #[test]
+    fn slider_steps_are_clamped_and_keep_integer_values_integral() {
+        assert_eq!(slider_step(4_u32, 1, 2, 5, 1..=8), 7);
+        assert_eq!(slider_step(1_u32, 1, 4, 0, 1..=64), 1);
+        assert_eq!(slider_step(63_u32, 1, 0, 4, 1..=64), 64);
+    }
+
+    #[test]
+    fn slider_steps_support_fractional_values() {
+        assert!((slider_step(0.5_f32, 0.01, 3, 1, 0.0..=1.0) - 0.48).abs() < f32::EPSILON);
+        assert_eq!(slider_step(0.0_f32, 0.005, 1, 0, 0.0..=1.0), 0.0);
     }
 }

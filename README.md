@@ -197,12 +197,14 @@ Options (`cargo run --release -- --help`):
   or near a corner (within about 12 px) to resize it, **scroll** to zoom toward the pointer, and **double-click** to reset it.
 - Move the pointer over the video to reveal the floating toolbar. Use it to switch between
   **Editor** and **Output** (the exact letterboxed virtual-camera frame), toggle **Mirror**,
-  and **Reset**. Mirror flips only this in-app preview; it never changes the virtual camera.
-  In Output mode, drag to grab-pan: the source point under the pointer moves with it until the
-  output region reaches a frame edge. Scroll to zoom toward the pointer; black bars are mapped
-  correctly to the output region.
-- The side panel retains zoom and pan sliders, **Reset**, **Reload theme**, and a source
-  thumbnail that outlines the single output region.
+  and **Reset** the view. Mirror flips only this in-app preview; it never changes the virtual
+  camera. In Output mode, drag to grab-pan: the source point under the pointer moves with it
+  until the output region reaches a frame edge. Scroll to zoom toward the pointer; black bars
+  are mapped correctly to the output region.
+- The side panel retains zoom and pan sliders, a view **Reset**, **Reload theme**, and a source
+  thumbnail that outlines the single output region. Click or drag a slider to focus it, then use
+  the **Left** and **Right** arrow keys to make point-by-point adjustments.
+- View Reset restores only zoom, pan, and crop; it does not change effects or Mirror.
 - The status lines show the camera, the virtual camera (in red when it can't be opened;
   the app keeps retrying), and the frame rate.
 
@@ -215,9 +217,10 @@ the existing CPU crop/zoom/pan pipeline and no per-frame GPU effects work runs.
 
 When enabled, effects run in this order: **Pixelate** groups pixels into configurable
 blocks, **Blur** softens the output by a configurable pixel radius, **Black and white**
-mixes the image toward Rec. 709 grayscale, and **Tint** mixes it toward the selected
-color. Each effect has its own checkbox and controls; a disabled or no-op effect costs
-no GPU pass.
+is an on/off full Rec. 709 grayscale effect, and **Tint** mixes the image toward the selected
+color. Each effect has its own toggle and controls; a disabled or no-op effect costs no GPU pass.
+**Reset effects** restores each effect's default parameters and turns each one off while leaving
+the master Effects switch unchanged.
 
 Effects are applied after crop/fit and before YUYV conversion, so they are visible in
 the virtual camera and **Output** mode. In **Editor** mode, the selected output region shows

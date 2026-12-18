@@ -48,6 +48,11 @@ fn should_process_effects(effects: &EffectsState) -> bool {
     effects.enabled && !effects.settings.is_noop()
 }
 
+/// Restores per-effect settings without changing the master effects switch.
+pub fn reset_effects(effects: &EffectsState) -> EffectsState {
+    EffectsState { enabled: effects.enabled, settings: EffectSettings::default() }
+}
+
 fn disable_effects(effects: &mut EffectsState, status: &mut Result<String, String>, reason: String) {
     effects.enabled = false;
     *status = Err(reason);
@@ -278,5 +283,18 @@ mod tests {
         disable_effects(&mut effects, &mut status, "Effects GPU failed: device lost".into());
         assert!(!effects.enabled);
         assert_eq!(status, Err("Effects GPU failed: device lost".into()));
+    }
+
+    #[test]
+    fn resetting_effects_keeps_the_master_switch_and_restores_defaults() {
+        let effects = EffectsState {
+            enabled: true,
+            settings: EffectSettings::default()
+                .with_pixelate(true, 8)
+                .with_blur(true, 4)
+                .with_black_and_white(true)
+                .with_tint(true, [12, 34, 56], 0.5),
+        };
+        assert_eq!(reset_effects(&effects), EffectsState { enabled: true, settings: EffectSettings::default() });
     }
 }

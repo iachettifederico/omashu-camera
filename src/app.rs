@@ -3,10 +3,10 @@
 use std::time::{Duration, Instant};
 use egui::{Color32, ColorImage, Pos2, Rect, Sense, Stroke, TextureHandle, TextureOptions, Vec2};
 use crate::crop_edit::{contains, grab_pan, handles, hit_handle, output_content_uv, screen_to_source, source_to_screen, Handle};
-use crate::engine::{EffectsState, Engine, PreviewMode, OVERVIEW_HEIGHT, OVERVIEW_WIDTH};
+use crate::engine::{reset_effects, EffectsState, Engine, PreviewMode, OVERVIEW_HEIGHT, OVERVIEW_WIDTH};
 use crate::theme::{Palette, ThemeWatcher};
 use crate::viewport::{Region, MAX_ZOOM};
-use crate::widgets::{Toggle, card};
+use crate::widgets::{Toggle, card, stepped_slider};
 
 const THEME_POLL: Duration = Duration::from_secs(1);
 const TOOLBAR_FADE: Duration = Duration::from_millis(900);
@@ -75,24 +75,31 @@ impl App {
             ui.add_enabled_ui(available && effects.enabled, |ui| {
                 effect_block(ui, &self.palette, |ui| {
                     effect_toggle(ui, "Pixelate", &mut effects.settings.pixelate.enabled, &self.palette);
-                    ui.add_enabled_ui(effects.settings.pixelate.enabled, |ui| { let value = effects.settings.pixelate.block_size.to_string(); slider_row(ui, "Block size", egui::Slider::new(&mut effects.settings.pixelate.block_size, 1..=64).show_value(false), value); });
+                    ui.add_enabled_ui(effects.settings.pixelate.enabled, |ui| {
+                        let value = effects.settings.pixelate.block_size.to_string();
+                        slider_row(ui, "Block size", value, |ui| stepped_slider(ui, "pixelate_block", &mut effects.settings.pixelate.block_size, 1..=64, 1, &self.palette, |ui, value, _id| ui.add(egui::Slider::new(value, 1..=64).show_value(false))));
+                    });
                 });
                 effect_block(ui, &self.palette, |ui| {
                     effect_toggle(ui, "Blur", &mut effects.settings.blur.enabled, &self.palette);
-                    ui.add_enabled_ui(effects.settings.blur.enabled, |ui| { let value = effects.settings.blur.radius.to_string(); slider_row(ui, "Radius (px)", egui::Slider::new(&mut effects.settings.blur.radius, 0..=32).show_value(false), value); });
+                    ui.add_enabled_ui(effects.settings.blur.enabled, |ui| {
+                        let value = effects.settings.blur.radius.to_string();
+                        slider_row(ui, "Radius (px)", value, |ui| stepped_slider(ui, "blur_radius", &mut effects.settings.blur.radius, 0..=32, 1, &self.palette, |ui, value, _id| ui.add(egui::Slider::new(value, 0..=32).show_value(false))));
+                    });
                 });
                 effect_block(ui, &self.palette, |ui| {
                     effect_toggle(ui, "Black and white", &mut effects.settings.black_and_white.enabled, &self.palette);
-                    ui.add_enabled_ui(effects.settings.black_and_white.enabled, |ui| { let value = format!("{:.2}", effects.settings.black_and_white.amount); slider_row(ui, "Amount", egui::Slider::new(&mut effects.settings.black_and_white.amount, 0.0..=1.0).show_value(false), value); });
                 });
                 effect_block(ui, &self.palette, |ui| {
                     effect_toggle(ui, "Tint", &mut effects.settings.tint.enabled, &self.palette);
                     ui.add_enabled_ui(effects.settings.tint.enabled, |ui| {
                         ui.horizontal(|ui| { ui.label("Color"); ui.color_edit_button_srgb(&mut effects.settings.tint.color); });
-                        let value = format!("{:.2}", effects.settings.tint.strength); slider_row(ui, "Strength", egui::Slider::new(&mut effects.settings.tint.strength, 0.0..=1.0).show_value(false), value);
+                        let value = format!("{:.2}", effects.settings.tint.strength);
+                        slider_row(ui, "Strength", value, |ui| stepped_slider(ui, "tint_strength", &mut effects.settings.tint.strength, 0.0..=1.0, 0.01, &self.palette, |ui, value, _id| ui.add(egui::Slider::new(value, 0.0..=1.0).show_value(false))));
                     });
                 });
             });
+            if ui.button("Reset effects").clicked() { effects = reset_effects(&effects); }
         });
         if effects != before { self.update_effects(effects); }
     }
@@ -103,12 +110,13 @@ impl App {
         card(ui, &self.palette, "View", |ui| {
             let mut zoom = region.zoom();
             let value = format!("{zoom:.2}×");
-            if slider_row(ui, "Zoom", egui::Slider::new(&mut zoom, 1.0..=MAX_ZOOM).logarithmic(true).fixed_decimals(2).show_value(false), value).changed() { region.set_zoom(zoom); }
+            slider_row(ui, "Zoom", value, |ui| stepped_slider(ui, "zoom", &mut zoom, 1.0..=MAX_ZOOM, 0.01, &self.palette, |ui, value, _id| ui.add(egui::Slider::new(value, 1.0..=MAX_ZOOM).logarithmic(true).fixed_decimals(2).show_value(false))));
+            if zoom != region.zoom() { region.set_zoom(zoom); }
             ui.add_enabled_ui(region.width < 1.0 || region.height < 1.0, |ui| {
                 let center = region.center(); let mut center_x = center[0]; let mut center_y = center[1];
                 let x_value = format!("{center_x:.2}"); let y_value = format!("{center_y:.2}");
-                slider_row(ui, "Pan horizontal", egui::Slider::new(&mut center_x, 0.0..=1.0).show_value(false), x_value);
-                slider_row(ui, "Pan vertical", egui::Slider::new(&mut center_y, 0.0..=1.0).show_value(false), y_value);
+                slider_row(ui, "Pan horizontal", x_value, |ui| stepped_slider(ui, "pan_horizontal", &mut center_x, 0.0..=1.0, 0.005, &self.palette, |ui, value, _id| ui.add(egui::Slider::new(value, 0.0..=1.0).show_value(false))));
+                slider_row(ui, "Pan vertical", y_value, |ui| stepped_slider(ui, "pan_vertical", &mut center_y, 0.0..=1.0, 0.005, &self.palette, |ui, value, _id| ui.add(egui::Slider::new(value, 0.0..=1.0).show_value(false))));
                 region = region.moved([center_x - center[0], center_y - center[1]]);
             });
             if ui.button("Reset").clicked() { region.reset(); }
@@ -233,10 +241,10 @@ fn effect_toggle(ui: &mut egui::Ui, label: &str, enabled: &mut bool, palette: &P
     ui.horizontal(|ui| { ui.label(label); ui.add(Toggle::new(enabled, palette)); });
 }
 
-fn slider_row(ui: &mut egui::Ui, label: &str, slider: impl egui::Widget, value: String) -> egui::Response {
+fn slider_row(ui: &mut egui::Ui, label: &str, value: String, add_slider: impl FnOnce(&mut egui::Ui) -> egui::Response) -> egui::Response {
     ui.label(label);
     ui.horizontal(|ui| {
-        let response = ui.add(slider);
+        let response = add_slider(ui);
         ui.add_sized(Vec2::new(58.0, 30.0), egui::Label::new(value).selectable(false));
         response
     }).inner

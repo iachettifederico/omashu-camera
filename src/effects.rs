@@ -33,7 +33,6 @@ pub struct BlurSettings {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BlackAndWhiteSettings {
     pub enabled: bool,
-    pub amount: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -56,7 +55,7 @@ impl Default for EffectSettings {
         Self {
             pixelate: PixelateSettings { enabled: false, block_size: 1 },
             blur: BlurSettings { enabled: false, radius: 0 },
-            black_and_white: BlackAndWhiteSettings { enabled: false, amount: 0.0 },
+            black_and_white: BlackAndWhiteSettings { enabled: false },
             tint: TintSettings { enabled: false, color: [255, 255, 255], strength: 0.0 },
         }
     }
@@ -73,8 +72,8 @@ impl EffectSettings {
         self
     }
 
-    pub fn with_black_and_white(mut self, enabled: bool, amount: f32) -> Self {
-        self.black_and_white = BlackAndWhiteSettings { enabled, amount: amount.clamp(0.0, 1.0) };
+    pub fn with_black_and_white(mut self, enabled: bool) -> Self {
+        self.black_and_white = BlackAndWhiteSettings { enabled };
         self
     }
 
@@ -92,7 +91,7 @@ impl EffectSettings {
         if self.blur.enabled && self.blur.radius > 0 {
             passes.push(EffectPass::Blur);
         }
-        if self.black_and_white.enabled && self.black_and_white.amount > 0.0 {
+        if self.black_and_white.enabled {
             passes.push(EffectPass::BlackAndWhite);
         }
         if self.tint.enabled && self.tint.strength > 0.0 {
@@ -315,7 +314,7 @@ impl GpuEffects {
                     parameter_slot += 1;
                 }
                 EffectPass::BlackAndWhite => {
-                    source = self.encode_pass(&mut encoder, frame, source, parameter_slot, Parameters::black_and_white(width, height, settings.black_and_white.amount));
+                    source = self.encode_pass(&mut encoder, frame, source, parameter_slot, Parameters::black_and_white(width, height));
                     parameter_slot += 1;
                 }
                 EffectPass::Tint => {
@@ -418,7 +417,7 @@ impl GpuEffects {
 impl Parameters {
     fn pixelate(width: u32, height: u32, block: u32) -> Self { Self { width, height, kind: 0, value: block, amount: 0.0, tint_r: 0.0, tint_g: 0.0, tint_b: 0.0, direction_x: 0, direction_y: 0, _padding: [0; 2] } }
     fn blur(width: u32, height: u32, radius: u32, direction_x: i32, direction_y: i32) -> Self { Self { width, height, kind: 1, value: radius, amount: 0.0, tint_r: 0.0, tint_g: 0.0, tint_b: 0.0, direction_x, direction_y, _padding: [0; 2] } }
-    fn black_and_white(width: u32, height: u32, amount: f32) -> Self { Self { width, height, kind: 2, value: 0, amount, tint_r: 0.0, tint_g: 0.0, tint_b: 0.0, direction_x: 0, direction_y: 0, _padding: [0; 2] } }
+    fn black_and_white(width: u32, height: u32) -> Self { Self { width, height, kind: 2, value: 0, amount: 1.0, tint_r: 0.0, tint_g: 0.0, tint_b: 0.0, direction_x: 0, direction_y: 0, _padding: [0; 2] } }
     fn tint(width: u32, height: u32, color: [u8; 3], amount: f32) -> Self { Self { width, height, kind: 3, value: 0, amount, tint_r: color[0] as f32 / 255.0, tint_g: color[1] as f32 / 255.0, tint_b: color[2] as f32 / 255.0, direction_x: 0, direction_y: 0, _padding: [0; 2] } }
 }
 
@@ -464,27 +463,33 @@ mod tests {
 
     #[test]
     fn settings_clamp_every_parameter() {
-        let settings = EffectSettings::default().with_blur(true, 99).with_black_and_white(true, -1.0).with_pixelate(true, 0).with_tint(true, [12, 34, 56], 2.0);
+        let settings = EffectSettings::default().with_blur(true, 99).with_pixelate(true, 0).with_tint(true, [12, 34, 56], 2.0);
         assert_eq!(settings.blur.radius, 32);
-        assert_eq!(settings.black_and_white.amount, 0.0);
         assert_eq!(settings.pixelate.block_size, 1);
         assert_eq!(settings.tint.color, [12, 34, 56]);
         assert_eq!(settings.tint.strength, 1.0);
-        let settings = settings.with_black_and_white(true, 2.0).with_pixelate(true, 99);
-        assert_eq!(settings.black_and_white.amount, 1.0);
+        let settings = settings.with_pixelate(true, 99);
         assert_eq!(settings.pixelate.block_size, 64);
     }
 
     #[test]
+    fn black_and_white_is_a_full_strength_toggle() {
+        let settings = EffectSettings::default().with_black_and_white(true);
+        assert!(settings.black_and_white.enabled);
+        assert_eq!(settings.active_passes(), vec![EffectPass::BlackAndWhite]);
+        assert_eq!(EffectSettings::default().with_black_and_white(false).active_passes(), Vec::<EffectPass>::new());
+    }
+
+    #[test]
     fn active_passes_are_in_the_documented_order() {
-        let settings = EffectSettings::default().with_tint(true, [1, 2, 3], 0.5).with_black_and_white(true, 0.5).with_blur(true, 2).with_pixelate(true, 2);
+        let settings = EffectSettings::default().with_tint(true, [1, 2, 3], 0.5).with_black_and_white(true).with_blur(true, 2).with_pixelate(true, 2);
         assert_eq!(settings.active_passes(), vec![EffectPass::Pixelate, EffectPass::Blur, EffectPass::BlackAndWhite, EffectPass::Tint]);
         assert!(!settings.is_noop());
     }
 
     #[test]
     fn disabled_and_no_op_effects_are_skipped() {
-        let settings = EffectSettings::default().with_pixelate(true, 1).with_blur(true, 0).with_black_and_white(true, 0.0).with_tint(true, [255, 0, 0], 0.0);
+        let settings = EffectSettings::default().with_pixelate(true, 1).with_blur(true, 0).with_black_and_white(false).with_tint(true, [255, 0, 0], 0.0);
         assert!(settings.active_passes().is_empty());
         assert!(settings.is_noop());
         let settings = settings.with_blur(false, 8).with_pixelate(false, 4);
@@ -513,7 +518,7 @@ mod tests {
     fn gpu_black_and_white_uses_rec_709_luma() {
         let input = vec![100, 150, 200];
         let (_lock, mut effects) = gpu();
-        let output = effects.process(&input, 1, 1, &EffectSettings::default().with_black_and_white(true, 1.0)).unwrap();
+        let output = effects.process(&input, 1, 1, &EffectSettings::default().with_black_and_white(true)).unwrap();
         // Rec. 709: round(0.2126*100 + 0.7152*150 + 0.0722*200) = 143.
         assert!(output.iter().all(|&component| (component as i16 - 143).abs() <= 1), "{output:?}");
     }
@@ -554,7 +559,7 @@ mod tests {
     #[ignore = "needs a GPU"]
     fn gpu_full_chain_preserves_dimensions() {
         let input = vec![200; 3 * 4 * 3];
-        let settings = EffectSettings::default().with_pixelate(true, 2).with_blur(true, 1).with_black_and_white(true, 0.5).with_tint(true, [12, 34, 56], 0.5);
+        let settings = EffectSettings::default().with_pixelate(true, 2).with_blur(true, 1).with_black_and_white(true).with_tint(true, [12, 34, 56], 0.5);
         let (_lock, mut effects) = gpu();
         assert_eq!(effects.process(&input, 4, 3, &settings).unwrap().len(), input.len());
     }
@@ -563,7 +568,7 @@ mod tests {
     #[ignore = "needs a GPU"]
     fn gpu_all_effects_timing_1280_by_720() {
         let input = vec![200; 1280 * 720 * 3];
-        let settings = EffectSettings::default().with_pixelate(true, 4).with_blur(true, 4).with_black_and_white(true, 1.0).with_tint(true, [20, 100, 220], 0.5);
+        let settings = EffectSettings::default().with_pixelate(true, 4).with_blur(true, 4).with_black_and_white(true).with_tint(true, [20, 100, 220], 0.5);
         let (_lock, mut effects) = gpu();
         let frames = 10;
         let started = Instant::now();
