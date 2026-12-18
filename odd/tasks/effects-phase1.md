@@ -12,13 +12,15 @@ replacement) come later and build on this pipeline.
 - S3 (agreed): GPU detection is automatic. If no usable wgpu adapter/device exists or it fails, the switch is disabled and shows the reason (e.g. "Effects need a GPU: no compatible adapter found"); the app keeps working without effects and never crashes. A GPU failure while running turns effects off with the reason shown.
 - S4 (agreed): the switch can be flipped live; the virtual camera keeps the same format (1280x720 YUYV 30 fps).
 - S5 (agreed): phase 1 effects, each with its own enable and controls: blur (radius), black and white (amount), pixelate (block size), tint (color + strength). They apply in a fixed order: pixelate, blur, black and white, tint. Disabled effects cost nothing.
-- S6 (design decision): effects apply to the output frame (after crop/zoom, before YUYV conversion), so what the virtual camera sends and Output mode show the effects. Editor mode keeps showing the raw camera frame for editing the region, with a small hint that effects are visible in Output mode.
+- S6 (revised by L13): effects apply to the output frame (after crop/zoom, before YUYV conversion), and Editor mode must show them too: "in the editor view the effect is not applied. I should be applied to the section on the output." Inside the output region, Editor draws the effected output frame's content (bars excluded) so it matches the virtual camera exactly; outside the region stays the raw frame under the cover. Respect Mirror. The "Effects are shown in Output mode" hint goes away.
 - S7 (agreed): tests for effect parameters and on/off switching; measure the per-frame time with effects on.
+- S8 (L13): "in output mode, panning with the mouse sould be inverted, meaning, if I grab the image and move the mouse, te point I pinched on should move with the mouse (which is effectively inverted from the editor view)". The source point under the pointer at drag start stays under the pointer while dragging (until the region hits the frame edge), with and without Mirror.
 
 ## Tasks
 
 - T1 [S2, S3, S5, S7] GPU effects module: wgpu device setup with error-reporting detection, WGSL shaders for the four effects, effect settings model with clamping and fixed order; unit tests for settings, and GPU tests (#[ignore], run locally) for each effect's output on small images. Route: worker. Commit: b5325c2
 - T2 [S2-S6] Wire into engine and UI: Effects switch with disabled reason, per-effect controls in the side panel, live toggling, GPU failure fallback, Editor hint; README. Route: worker. Commit: 7f32d89
+- T4 [S6, S8] Effects drawn inside the region in Editor mode; grab-style panning in Output mode; pure tested mapping functions. Route: worker. Commit: pending
 - T3 [S1-S7] Verify: tests, clippy, CI-safe (GPU tests ignored), local GPU tests, per-frame timing with effects on the RTX 5070, ffmpeg frame from /dev/video10 with an effect, user check. Route: inline. Commit: pending
 
 ## Log
@@ -35,3 +37,4 @@ replacement) come later and build on this pipeline.
 - L10 (user): "I installed omashu-camera from nix and it doesn't look as good as before, the side bar is cut off" (screenshot of the effects dev build at about 1283x650: video drawn over the panel, slider labels cut on the right, overview cut at the bottom).
 - L11 (fix, inline): effects sliders used `.text()` labels beside the slider and overflowed the 260 px panel. Labels now sit above the sliders, the panel scrolls, the preview is sized and clipped to the central panel, and the window has a 900x520 minimum. 37 tests green, clippy clean.
 - L12 (parent verification): relaunched e63c0ba on workspace 6 at 1280x640; screenshot shows the full side panel (no overlap, labels fit, Effects section with the RTX 5070, and the Source overview reachable by scrolling); the preview stays inside the central area.
+- L13 (user): "I see what's happening, in the editor view the effect is not applied. I should be applied to the section on the output.\n\nAlso, in output mode, panning with the mouse sould be inverted, meaning, if I grab the image and move the mouse, te point I pinched on should move with the mouse (which is effectively inverted from the editor view)"
