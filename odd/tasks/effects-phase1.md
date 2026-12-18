@@ -20,7 +20,7 @@ replacement) come later and build on this pipeline.
 
 - T1 [S2, S3, S5, S7] GPU effects module: wgpu device setup with error-reporting detection, WGSL shaders for the four effects, effect settings model with clamping and fixed order; unit tests for settings, and GPU tests (#[ignore], run locally) for each effect's output on small images. Route: worker. Commit: b5325c2
 - T2 [S2-S6] Wire into engine and UI: Effects switch with disabled reason, per-effect controls in the side panel, live toggling, GPU failure fallback, Editor hint; README. Route: worker. Commit: 7f32d89
-- T4 [S6, S8] Effects drawn inside the region in Editor mode; grab-style panning in Output mode; pure tested mapping functions. Route: worker. Commit: pending
+- T4 [S6, S8] Effects drawn inside the region in Editor mode; grab-style panning in Output mode; pure tested mapping functions. Route: worker. Commit: 7aa12eb
 - T3 [S1-S7] Verify: tests, clippy, CI-safe (GPU tests ignored), local GPU tests, per-frame timing with effects on the RTX 5070, ffmpeg frame from /dev/video10 with an effect, user check. Route: inline. Commit: pending
 
 ## Log
@@ -39,3 +39,4 @@ replacement) come later and build on this pipeline.
 - L12 (parent verification): relaunched e63c0ba on workspace 6 at 1280x640; screenshot shows the full side panel (no overlap, labels fit, Effects section with the RTX 5070, and the Source overview reachable by scrolling); the preview stays inside the central area.
 - L13 (user): "I see what's happening, in the editor view the effect is not applied. I should be applied to the section on the output.\n\nAlso, in output mode, panning with the mouse sould be inverted, meaning, if I grab the image and move the mouse, te point I pinched on should move with the mouse (which is effectively inverted from the editor view)"
 - L14 (T4 evidence): Editor frames with an active non-noop effect now carry the already-effected virtual-camera output alongside the raw source; the UI maps its crop-fit content UVs (excluding bars) onto the output region and mirrors its UVs when requested. Output drag now grab-pans from its drag-start region, with pure tests for normal/mirrored grab, edge clamping, and non-16:9 content UVs. `nix develop -c cargo test` passed (41 passed, 7 GPU ignored); `nix develop -c cargo test --release -- --ignored gpu` passed (7 passed); clippy clean; release build passed. Commit: pending.
+- L15 (parent verification): 7aa12eb: 41 tests + 7 GPU tests green, clippy clean; relaunched on workspace 6. Visual check of the Editor effect overlay and Output grab panning pending the user.
