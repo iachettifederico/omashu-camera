@@ -20,3 +20,4 @@ control and behavior.
 
 - L1 (user): "excellent!\n\nnow I'd like you to make the controls better, I see it too small, make them a bit bigger and prettier"
 - L2 (evidence): main monitor DP-1 is 3840x2160 at scale 1 (hyprctl monitors). The current panel is 260 px with egui default sizes. "excellent!" also confirms the effects-phase1 T4 behaviors (Editor effects overlay, Output grab panning).
+- L3 (evidence, T1): Added palette-backed scaled style (15.5 body/button, 20 heading, 13 small, 14 monospace; 32 px controls), 320 px card-based controls, palette toggle widget, and larger fading toolbar. `nix develop -c cargo test` passed (44 passed, 9 ignored); Commit pending.

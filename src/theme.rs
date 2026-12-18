@@ -90,6 +90,31 @@ impl Palette {
         palette
     }
 
+    /// Complete egui style that follows this palette and scales controls for a desktop monitor.
+    pub fn style(&self) -> egui::Style {
+        let mut style = egui::Style { visuals: self.visuals(), ..Default::default() };
+        style.text_styles.insert(egui::TextStyle::Body, egui::FontId::proportional(15.5));
+        style.text_styles.insert(egui::TextStyle::Button, egui::FontId::proportional(15.5));
+        style.text_styles.insert(egui::TextStyle::Heading, egui::FontId::proportional(20.0));
+        style.text_styles.insert(egui::TextStyle::Small, egui::FontId::proportional(13.0));
+        style.text_styles.insert(egui::TextStyle::Monospace, egui::FontId::monospace(14.0));
+        style.spacing.interact_size = egui::vec2(32.0, 32.0);
+        style.spacing.button_padding = egui::vec2(10.0, 6.0);
+        style.spacing.item_spacing = egui::vec2(8.0, 10.0);
+        style.spacing.slider_width = 190.0;
+        style.spacing.slider_rail_height = 10.0;
+        for widget in [
+            &mut style.visuals.widgets.noninteractive,
+            &mut style.visuals.widgets.inactive,
+            &mut style.visuals.widgets.hovered,
+            &mut style.visuals.widgets.active,
+            &mut style.visuals.widgets.open,
+        ] {
+            widget.corner_radius = egui::CornerRadius::same(6);
+        }
+        style
+    }
+
     /// egui visuals that follow this palette.
     pub fn visuals(&self) -> egui::Visuals {
         let mut v = if self.dark { egui::Visuals::dark() } else { egui::Visuals::light() };
@@ -236,6 +261,24 @@ ansi0=#45475a
         assert_eq!(v.selection.bg_fill, p.accent);
         assert_eq!(v.widgets.inactive.bg_fill, p.surface);
         assert_eq!(v.widgets.active.bg_fill, p.accent);
+    }
+
+    #[test]
+    fn style_scales_controls_and_keeps_palette_visuals() {
+        let palette = Palette::parse(SAMPLE);
+        let style = palette.style();
+
+        assert_eq!(style.text_styles[&egui::TextStyle::Body].size, 15.5);
+        assert_eq!(style.text_styles[&egui::TextStyle::Button].size, 15.5);
+        assert_eq!(style.text_styles[&egui::TextStyle::Heading].size, 20.0);
+        assert_eq!(style.text_styles[&egui::TextStyle::Small].size, 13.0);
+        assert_eq!(style.text_styles[&egui::TextStyle::Monospace].size, 14.0);
+        assert_eq!(style.spacing.interact_size, egui::vec2(32.0, 32.0));
+        assert_eq!(style.spacing.button_padding, egui::vec2(10.0, 6.0));
+        assert_eq!(style.spacing.slider_rail_height, 10.0);
+        assert_eq!(style.visuals.widgets.inactive.bg_fill, palette.surface);
+        assert_eq!(style.visuals.widgets.active.bg_fill, palette.accent);
+        assert_eq!(style.visuals.widgets.hovered.corner_radius, egui::CornerRadius::same(6));
     }
 
     /// Builds `<dir>/presets/<name>/palette.conf` files and a `<dir>/current` symlink.

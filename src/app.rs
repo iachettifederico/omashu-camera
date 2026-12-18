@@ -6,6 +6,7 @@ use crate::crop_edit::{contains, grab_pan, handles, hit_handle, output_content_u
 use crate::engine::{EffectsState, Engine, PreviewMode, OVERVIEW_HEIGHT, OVERVIEW_WIDTH};
 use crate::theme::{Palette, ThemeWatcher};
 use crate::viewport::{Region, MAX_ZOOM};
+use crate::widgets::{Toggle, card};
 
 const THEME_POLL: Duration = Duration::from_secs(1);
 const TOOLBAR_FADE: Duration = Duration::from_millis(900);
@@ -36,7 +37,7 @@ impl App {
     fn apply_theme(&mut self, ctx: &egui::Context, force: bool) {
         let changed = self.theme.as_mut().and_then(ThemeWatcher::poll);
         if let Some(palette) = changed { self.palette = palette; } else if !force { return; }
-        ctx.set_visuals(self.palette.visuals());
+        ctx.set_global_style(self.palette.style());
     }
     fn upload_frame(&mut self, ctx: &egui::Context) {
         let Some(frame) = self.engine.shared.frame.lock().unwrap().take() else { return };
@@ -61,71 +62,74 @@ impl App {
         let before = effects.clone();
         let status = self.engine.shared.status.lock().unwrap().clone();
         let available = status.effects.is_ok();
-        ui.add_space(12.0);
-        ui.separator();
-        ui.heading("Effects");
-        let switch = ui.add_enabled(available, egui::Checkbox::new(&mut effects.enabled, "Effects on"));
-        match &status.effects {
-            Ok(adapter) => { ui.small(format!("GPU: {adapter}")); }
-            Err(reason) => {
-                switch.on_hover_text(reason);
-                ui.colored_label(self.palette.urgent, format!("Effects unavailable: {reason}"));
-            }
-        }
-        ui.add_enabled_ui(available && effects.enabled, |ui| {
-            ui.checkbox(&mut effects.settings.pixelate.enabled, "Pixelate");
-            ui.add_enabled_ui(effects.settings.pixelate.enabled, |ui| {
-                ui.label("Block size"); ui.add(egui::Slider::new(&mut effects.settings.pixelate.block_size, 1..=64));
+        card(ui, &self.palette, "Effects", |ui| {
+            ui.horizontal(|ui| {
+                ui.label("Effects");
+                let switch = ui.add_enabled(available, Toggle::new(&mut effects.enabled, &self.palette));
+                if let Err(reason) = &status.effects { switch.on_hover_text(reason); }
             });
-            ui.checkbox(&mut effects.settings.blur.enabled, "Blur");
-            ui.add_enabled_ui(effects.settings.blur.enabled, |ui| {
-                ui.label("Radius (px)"); ui.add(egui::Slider::new(&mut effects.settings.blur.radius, 0..=32));
-            });
-            ui.checkbox(&mut effects.settings.black_and_white.enabled, "Black and white");
-            ui.add_enabled_ui(effects.settings.black_and_white.enabled, |ui| {
-                ui.label("Amount"); ui.add(egui::Slider::new(&mut effects.settings.black_and_white.amount, 0.0..=1.0));
-            });
-            ui.checkbox(&mut effects.settings.tint.enabled, "Tint");
-            ui.add_enabled_ui(effects.settings.tint.enabled, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label("Color");
-                    ui.color_edit_button_srgb(&mut effects.settings.tint.color);
+            match &status.effects {
+                Ok(adapter) => ui.small(format!("GPU: {adapter}")),
+                Err(reason) => ui.colored_label(self.palette.urgent, format!("Effects unavailable: {reason}")),
+            };
+            ui.add_enabled_ui(available && effects.enabled, |ui| {
+                effect_block(ui, &self.palette, |ui| {
+                    effect_toggle(ui, "Pixelate", &mut effects.settings.pixelate.enabled, &self.palette);
+                    ui.add_enabled_ui(effects.settings.pixelate.enabled, |ui| { let value = effects.settings.pixelate.block_size.to_string(); slider_row(ui, "Block size", egui::Slider::new(&mut effects.settings.pixelate.block_size, 1..=64).show_value(false), value); });
                 });
-                ui.label("Strength"); ui.add(egui::Slider::new(&mut effects.settings.tint.strength, 0.0..=1.0));
+                effect_block(ui, &self.palette, |ui| {
+                    effect_toggle(ui, "Blur", &mut effects.settings.blur.enabled, &self.palette);
+                    ui.add_enabled_ui(effects.settings.blur.enabled, |ui| { let value = effects.settings.blur.radius.to_string(); slider_row(ui, "Radius (px)", egui::Slider::new(&mut effects.settings.blur.radius, 0..=32).show_value(false), value); });
+                });
+                effect_block(ui, &self.palette, |ui| {
+                    effect_toggle(ui, "Black and white", &mut effects.settings.black_and_white.enabled, &self.palette);
+                    ui.add_enabled_ui(effects.settings.black_and_white.enabled, |ui| { let value = format!("{:.2}", effects.settings.black_and_white.amount); slider_row(ui, "Amount", egui::Slider::new(&mut effects.settings.black_and_white.amount, 0.0..=1.0).show_value(false), value); });
+                });
+                effect_block(ui, &self.palette, |ui| {
+                    effect_toggle(ui, "Tint", &mut effects.settings.tint.enabled, &self.palette);
+                    ui.add_enabled_ui(effects.settings.tint.enabled, |ui| {
+                        ui.horizontal(|ui| { ui.label("Color"); ui.color_edit_button_srgb(&mut effects.settings.tint.color); });
+                        let value = format!("{:.2}", effects.settings.tint.strength); slider_row(ui, "Strength", egui::Slider::new(&mut effects.settings.tint.strength, 0.0..=1.0).show_value(false), value);
+                    });
+                });
             });
         });
         if effects != before { self.update_effects(effects); }
     }
 
     fn controls(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Omashu Camera"); ui.add_space(8.0); ui.spacing_mut().slider_width = ui.available_width() - 64.0;
+        ui.heading("Omashu Camera");
         let mut region = self.region(); let before = region;
-        ui.label("Zoom"); let mut zoom = region.zoom();
-        if ui.add(egui::Slider::new(&mut zoom, 1.0..=MAX_ZOOM).logarithmic(true).fixed_decimals(2).suffix("×")).changed() { region.set_zoom(zoom); }
-        ui.add_enabled_ui(region.width < 1.0 || region.height < 1.0, |ui| {
-            let center = region.center(); let mut center_x = center[0]; let mut center_y = center[1];
-            ui.label("Pan horizontal"); ui.add(egui::Slider::new(&mut center_x, 0.0..=1.0).show_value(false));
-            ui.label("Pan vertical"); ui.add(egui::Slider::new(&mut center_y, 0.0..=1.0).show_value(false));
-            region = region.moved([center_x - center[0], center_y - center[1]]);
+        card(ui, &self.palette, "View", |ui| {
+            let mut zoom = region.zoom();
+            let value = format!("{zoom:.2}×");
+            if slider_row(ui, "Zoom", egui::Slider::new(&mut zoom, 1.0..=MAX_ZOOM).logarithmic(true).fixed_decimals(2).show_value(false), value).changed() { region.set_zoom(zoom); }
+            ui.add_enabled_ui(region.width < 1.0 || region.height < 1.0, |ui| {
+                let center = region.center(); let mut center_x = center[0]; let mut center_y = center[1];
+                let x_value = format!("{center_x:.2}"); let y_value = format!("{center_y:.2}");
+                slider_row(ui, "Pan horizontal", egui::Slider::new(&mut center_x, 0.0..=1.0).show_value(false), x_value);
+                slider_row(ui, "Pan vertical", egui::Slider::new(&mut center_y, 0.0..=1.0).show_value(false), y_value);
+                region = region.moved([center_x - center[0], center_y - center[1]]);
+            });
+            if ui.button("Reset").clicked() { region.reset(); }
         });
-        ui.add_space(4.0); if ui.button("Reset").clicked() { region.reset(); }
         if region != before { self.update_region(|current| *current = region); }
         self.effects_controls(ui);
-        ui.add_space(12.0); ui.label("Source");
-        if let Some(texture) = &self.overview {
-            let width = ui.available_width(); let size = Vec2::new(width, width * OVERVIEW_HEIGHT as f32 / OVERVIEW_WIDTH as f32);
-            let (rect, _) = ui.allocate_exact_size(size, Sense::hover()); ui.painter().image(texture.id(), rect, full_uv(), Color32::WHITE);
-            ui.painter().rect_stroke(normalized_rect(rect, self.region(), false), 0.0, Stroke::new(2.0, self.palette.accent), egui::StrokeKind::Inside);
-        }
-        let region = self.region(); ui.small(format!("Output region: {:.0}% × {:.0}%", region.width * 100.0, region.height * 100.0));
-        ui.add_space(12.0); ui.separator(); let status = self.engine.shared.status.lock().unwrap().clone();
-        status_line(ui, "Camera", &status.camera, &self.palette); status_line(ui, "Virtual camera", &status.virtual_camera, &self.palette);
-        ui.label(format!("{:.0} fps", status.fps)); ui.label(format!("Theme: {}", self.palette.name));
-        if ui.button("Reload theme").clicked() && let Some(theme) = &mut self.theme {
-            theme.reload();
-        }
-        ui.add_space(8.0);
-        ui.small("Scroll or drag the video to edit the output region. Double-click resets it.");
+        card(ui, &self.palette, "Source", |ui| {
+            if let Some(texture) = &self.overview {
+                let width = ui.available_width(); let size = Vec2::new(width, width * OVERVIEW_HEIGHT as f32 / OVERVIEW_WIDTH as f32);
+                let (rect, _) = ui.allocate_exact_size(size, Sense::hover()); ui.painter().image(texture.id(), rect, full_uv(), Color32::WHITE);
+                ui.painter().rect_stroke(normalized_rect(rect, self.region(), false), 0.0, Stroke::new(2.0, self.palette.accent), egui::StrokeKind::Inside);
+            }
+            let region = self.region(); ui.small(format!("Output region: {:.0}% × {:.0}%", region.width * 100.0, region.height * 100.0));
+        });
+        let status = self.engine.shared.status.lock().unwrap().clone();
+        card(ui, &self.palette, "Status", |ui| {
+            status_line(ui, "Camera", &status.camera, &self.palette); status_line(ui, "Virtual camera", &status.virtual_camera, &self.palette);
+            ui.label(format!("{:.0} fps", status.fps)); ui.label(format!("Theme: {}", self.palette.name));
+            if ui.button("Reload theme").clicked() && let Some(theme) = &mut self.theme { theme.reload(); }
+            ui.small("Scroll or drag the video to edit the output region. Double-click resets it.");
+        });
     }
 
     fn preview(&mut self, ui: &mut egui::Ui) {
@@ -194,17 +198,16 @@ impl App {
     fn toolbar(&mut self, ui: &mut egui::Ui, preview_rect: Rect) {
         let now = Instant::now(); if now >= self.toolbar_until { return; } let remaining = self.toolbar_until - now; let fade = (remaining.as_secs_f32() / TOOLBAR_FADE.as_secs_f32()).clamp(0.0, 1.0); ui.ctx().request_repaint_after(remaining);
         let palette = self.palette.clone(); let mode = self.mode; let mut selected = None; let mut mirrored = None;
-        egui::Area::new(egui::Id::unique("video_toolbar")).fixed_pos(preview_rect.min + Vec2::splat(12.0)).show(ui.ctx(), |ui| egui::Frame::new().fill(palette.bg.gamma_multiply(0.92).linear_multiply(fade)).stroke(Stroke::new(1.0, palette.surface.linear_multiply(fade))).corner_radius(6.0).inner_margin(6.0).show(ui, |ui| {
+        egui::Area::new(egui::Id::unique("video_toolbar")).fixed_pos(preview_rect.min + Vec2::splat(12.0)).show(ui.ctx(), |ui| egui::Frame::new().fill(palette.bg.gamma_multiply(0.92).linear_multiply(fade)).stroke(Stroke::new(1.0, palette.border.linear_multiply(fade))).corner_radius(6.0).inner_margin(8.0).show(ui, |ui| {
             ui.visuals_mut().override_text_color = Some(palette.fg.linear_multiply(fade));
             ui.horizontal(|ui| {
-                let label = if mode == PreviewMode::Editor { "Output" } else { "Editor" };
-                if ui.add(egui::Button::new(label).fill(palette.surface.linear_multiply(fade))).clicked() {
-                    selected = Some(if mode == PreviewMode::Editor { PreviewMode::Output } else { PreviewMode::Editor });
+                for (label, candidate) in [("Editor", PreviewMode::Editor), ("Output", PreviewMode::Output)] {
+                    let fill = if mode == candidate { palette.accent.linear_multiply(fade) } else { palette.surface.linear_multiply(fade) };
+                    if ui.add_sized(Vec2::new(76.0, 32.0), egui::Button::new(label).fill(fill)).clicked() { selected = Some(candidate); }
                 }
-                if ui.add(egui::Button::new("Mirror").selected(self.mirrored).fill(palette.surface.linear_multiply(fade))).clicked() {
-                    mirrored = Some(!self.mirrored);
-                }
-                if ui.add(egui::Button::new("Reset").fill(palette.surface.linear_multiply(fade))).clicked() { self.reset(); }
+                let mirror_fill = if self.mirrored { palette.accent.linear_multiply(fade) } else { palette.surface.linear_multiply(fade) };
+                if ui.add_sized(Vec2::new(76.0, 32.0), egui::Button::new("Mirror").fill(mirror_fill)).clicked() { mirrored = Some(!self.mirrored); }
+                if ui.add_sized(Vec2::new(68.0, 32.0), egui::Button::new("Reset").fill(palette.surface.linear_multiply(fade))).clicked() { self.reset(); }
             });
         }));
         if let Some(mode) = selected { self.set_mode(mode); }
@@ -212,10 +215,32 @@ impl App {
     }
 }
 
-impl eframe::App for App { fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) { let ctx = ui.ctx().clone(); if self.last_theme_poll.elapsed() >= THEME_POLL { self.last_theme_poll = Instant::now(); self.apply_theme(&ctx, false); } ctx.request_repaint_after(THEME_POLL); self.upload_frame(&ctx); egui::Panel::right("controls").resizable(false).exact_size(260.0).show(ui, |ui| {
+impl eframe::App for App { fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) { let ctx = ui.ctx().clone(); if self.last_theme_poll.elapsed() >= THEME_POLL { self.last_theme_poll = Instant::now(); self.apply_theme(&ctx, false); } ctx.request_repaint_after(THEME_POLL); self.upload_frame(&ctx); egui::Panel::right("controls").resizable(false).exact_size(320.0).show(ui, |ui| {
             // Scroll instead of overflowing when the window is shorter than the controls.
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| self.controls(ui));
         }); egui::CentralPanel::default().show(ui, |ui| self.preview(ui)); } }
+
+fn effect_block(ui: &mut egui::Ui, palette: &Palette, add_contents: impl FnOnce(&mut egui::Ui)) {
+    egui::Frame::new()
+        .fill(palette.bg.gamma_multiply(0.65))
+        .stroke(Stroke::new(1.0, palette.border))
+        .corner_radius(6.0)
+        .inner_margin(egui::Margin::same(8))
+        .show(ui, add_contents);
+}
+
+fn effect_toggle(ui: &mut egui::Ui, label: &str, enabled: &mut bool, palette: &Palette) {
+    ui.horizontal(|ui| { ui.label(label); ui.add(Toggle::new(enabled, palette)); });
+}
+
+fn slider_row(ui: &mut egui::Ui, label: &str, slider: impl egui::Widget, value: String) -> egui::Response {
+    ui.label(label);
+    ui.horizontal(|ui| {
+        let response = ui.add(slider);
+        ui.add_sized(Vec2::new(58.0, 30.0), egui::Label::new(value).selectable(false));
+        response
+    }).inner
+}
 
 fn set_texture(ctx: &egui::Context, slot: &mut Option<TextureHandle>, name: &str, image: ColorImage) { match slot { Some(texture) => texture.set(image, TextureOptions::LINEAR), None => *slot = Some(ctx.load_texture(name, image, TextureOptions::LINEAR)) } }
 fn full_uv() -> Rect { Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)) }

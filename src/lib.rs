@@ -6,3 +6,4 @@ pub mod engine;
 pub mod pipeline;
 pub mod theme;
 pub mod viewport;
+pub mod widgets;
