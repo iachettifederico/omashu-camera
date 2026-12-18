@@ -1,0 +1,30 @@
+# Effects phase 1: GPU effects pipeline and global effects
+
+First effects phase: a wgpu (GPU-only) effects stage with an Effects on/off switch, plus global
+effects (blur, black and white, pixelate, tint) applied to the whole output image.
+Phases 2 (person segmentation + background blur) and 3 (per-layer effects, background
+replacement) come later and build on this pipeline.
+
+## Specs
+
+- S1: "I'd like to have a couple of effects where we can separate the person from the background and then some general effects (maybe apply effects to the foreground, to the background or to everything)". Phase 1 covers only the general effects applied to everything; segmentation and per-layer targets are later phases.
+- S2: "have a switch that chooses cpu vs gpu and when cpu is enabled we disable effects". Agreed UI: an "Effects: on/off" switch. Off = exactly today's CPU pipeline (crop/zoom/pan/mirror), no GPU work. On = effects run on the GPU through wgpu (WGSL shaders), implemented once; there is no CPU implementation of effects.
+- S3 (agreed): GPU detection is automatic. If no usable wgpu adapter/device exists or it fails, the switch is disabled and shows the reason (e.g. "Effects need a GPU: no compatible adapter found"); the app keeps working without effects and never crashes. A GPU failure while running turns effects off with the reason shown.
+- S4 (agreed): the switch can be flipped live; the virtual camera keeps the same format (1280x720 YUYV 30 fps).
+- S5 (agreed): phase 1 effects, each with its own enable and controls: blur (radius), black and white (amount), pixelate (block size), tint (color + strength). They apply in a fixed order: pixelate, blur, black and white, tint. Disabled effects cost nothing.
+- S6 (design decision): effects apply to the output frame (after crop/zoom, before YUYV conversion), so what the virtual camera sends and Output mode show the effects. Editor mode keeps showing the raw camera frame for editing the region, with a small hint that effects are visible in Output mode.
+- S7 (agreed): tests for effect parameters and on/off switching; measure the per-frame time with effects on.
+
+## Tasks
+
+- T1 [S2, S3, S5, S7] GPU effects module: wgpu device setup with error-reporting detection, WGSL shaders for the four effects, effect settings model with clamping and fixed order; unit tests for settings, and GPU tests (#[ignore], run locally) for each effect's output on small images. Route: worker. Commit: pending
+- T2 [S2-S6] Wire into engine and UI: Effects switch with disabled reason, per-effect controls in the side panel, live toggling, GPU failure fallback, Editor hint; README. Route: worker. Commit: pending
+- T3 [S1-S7] Verify: tests, clippy, CI-safe (GPU tests ignored), local GPU tests, per-frame timing with effects on the RTX 5070, ffmpeg frame from /dev/video10 with an effect, user check. Route: inline. Commit: pending
+
+## Log
+
+- L1 (user): "what do you think about adding some effects to the app, would it be worth it? I'd like to have a couple of effects where we can separate the person from the background and then some general effects (maybe apply effects to the foreground, to the background or to everything)"
+- L2 (user): "should we add gpu acceleration? maybe the user could choose ?"
+- L3 (user): "maybe what we can do is have a switch that chooses cpu vs gpu and when cpu is enabled we disable effects"
+- L4 (user): "I like it, go ahead" (to: phase 1 = wgpu effects pipeline, Effects on/off switch with GPU detection, global blur/B&W/pixelate/tint, tests and timing).
+- L5 (evidence): GPU is an NVIDIA RTX 5070. eframe 0.38 already depends on wgpu (use `eframe::wgpu` to avoid a second wgpu version). The current CPU pipeline costs about 11 ms/frame of a 33 ms budget. CI runners and the Nix build sandbox have no GPU.
