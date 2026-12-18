@@ -17,7 +17,7 @@ replacement) come later and build on this pipeline.
 
 ## Tasks
 
-- T1 [S2, S3, S5, S7] GPU effects module: wgpu device setup with error-reporting detection, WGSL shaders for the four effects, effect settings model with clamping and fixed order; unit tests for settings, and GPU tests (#[ignore], run locally) for each effect's output on small images. Route: worker. Commit: see git log (T1)
+- T1 [S2, S3, S5, S7] GPU effects module: wgpu device setup with error-reporting detection, WGSL shaders for the four effects, effect settings model with clamping and fixed order; unit tests for settings, and GPU tests (#[ignore], run locally) for each effect's output on small images. Route: worker. Commit: b5325c2
 - T2 [S2-S6] Wire into engine and UI: Effects switch with disabled reason, per-effect controls in the side panel, live toggling, GPU failure fallback, Editor hint; README. Route: worker. Commit: pending
 - T3 [S1-S7] Verify: tests, clippy, CI-safe (GPU tests ignored), local GPU tests, per-frame timing with effects on the RTX 5070, ffmpeg frame from /dev/video10 with an effect, user check. Route: inline. Commit: pending
 
