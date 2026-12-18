@@ -9,6 +9,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::device::{Camera, VirtualCamera};
+use crate::effects::{EffectSettings, GpuEffects};
 use crate::pipeline::{crop_fit_rgb, crop_scale_rgb, rgb_to_yuyv};
 use crate::viewport::Region;
 
@@ -36,6 +37,22 @@ pub enum PreviewMode {
     Output,
 }
 
+/// UI-owned effects state copied by the capture thread for each output frame.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct EffectsState {
+    pub enabled: bool,
+    pub settings: EffectSettings,
+}
+
+fn should_process_effects(effects: &EffectsState) -> bool {
+    effects.enabled && !effects.settings.is_noop()
+}
+
+fn disable_effects(effects: &mut EffectsState, status: &mut Result<String, String>, reason: String) {
+    effects.enabled = false;
+    *status = Err(reason);
+}
+
 /// One frame for the GUI. `preview` is full resolution in editor mode and the
 /// letterboxed virtual-camera output in output mode.
 pub struct Frame {
@@ -54,12 +71,19 @@ pub struct Status {
     pub camera: Result<String, String>,
     /// `Ok` while frames reach the virtual camera, or the reason they don't.
     pub virtual_camera: Result<String, String>,
+    /// GPU adapter name when effects can be enabled, or the reason they cannot.
+    pub effects: Result<String, String>,
     pub fps: f32,
 }
 
 impl Default for Status {
     fn default() -> Self {
-        Self { camera: Err("starting…".into()), virtual_camera: Err("starting…".into()), fps: 0.0 }
+        Self {
+            camera: Err("starting…".into()),
+            virtual_camera: Err("starting…".into()),
+            effects: Err("Effects are initializing…".into()),
+            fps: 0.0,
+        }
     }
 }
 
@@ -68,6 +92,7 @@ impl Default for Status {
 pub struct Shared {
     pub region: Mutex<Region>,
     pub preview_mode: Mutex<PreviewMode>,
+    pub effects: Mutex<EffectsState>,
     pub frame: Mutex<Option<Frame>>,
     pub status: Mutex<Status>,
     stop: AtomicBool,
@@ -101,12 +126,22 @@ impl Drop for Engine {
 }
 
 fn run(config: &Config, shared: &Shared, on_frame: &dyn Fn()) {
+    let mut gpu_effects = match GpuEffects::new() {
+        Ok(effects) => {
+            shared.status.lock().unwrap().effects = Ok(effects.adapter_name().to_owned());
+            Some(effects)
+        }
+        Err(error) => {
+            shared.status.lock().unwrap().effects = Err(error.reason);
+            None
+        }
+    };
     while !shared.stop.load(Ordering::Relaxed) {
         let result = Camera::open(&config.input, config.width, config.height, config.fps)
             .and_then(|camera| {
                 shared.status.lock().unwrap().camera =
                     Ok(format!("{} · {}x{}", camera.name, camera.width, camera.height));
-                stream(config, shared, on_frame, &camera)
+                stream(config, shared, on_frame, &camera, &mut gpu_effects)
             });
         if let Err(error) = result {
             shared.status.lock().unwrap().camera = Err(format!("{error:#}"));
@@ -116,7 +151,13 @@ fn run(config: &Config, shared: &Shared, on_frame: &dyn Fn()) {
     }
 }
 
-fn stream(config: &Config, shared: &Shared, on_frame: &dyn Fn(), camera: &Camera) -> anyhow::Result<()> {
+fn stream(
+    config: &Config,
+    shared: &Shared,
+    on_frame: &dyn Fn(),
+    camera: &Camera,
+    gpu_effects: &mut Option<GpuEffects>,
+) -> anyhow::Result<()> {
     let mut output: Option<VirtualCamera> = None;
     let mut next_output_attempt = Instant::now();
     let mut frames = 0u32;
@@ -135,7 +176,20 @@ fn stream(config: &Config, shared: &Shared, on_frame: &dyn Fn(), camera: &Camera
         let region = *shared.region.lock().unwrap();
         let rect = region.source_rect(rgb.width, rgb.height);
         // The virtual camera always needs this output; only the selected preview is retained.
-        let processed = crop_fit_rgb(&rgb.data, rgb.width, rgb.height, rect, config.width, config.height);
+        let mut processed = crop_fit_rgb(&rgb.data, rgb.width, rgb.height, rect, config.width, config.height);
+        let effects_state = shared.effects.lock().unwrap().clone();
+        if should_process_effects(&effects_state) && let Some(effects) = gpu_effects.as_mut() {
+            match effects.process(&processed, config.width, config.height, &effects_state.settings) {
+                Ok(output) => processed = output,
+                Err(error) => {
+                    let reason = error.reason;
+                    let mut state = shared.effects.lock().unwrap();
+                    let mut status = shared.status.lock().unwrap();
+                    disable_effects(&mut state, &mut status.effects, reason);
+                    *gpu_effects = None;
+                }
+            }
+        }
         let overview = crop_scale_rgb(
             &rgb.data, rgb.width, rgb.height,
             Region::full().source_rect(rgb.width, rgb.height), OVERVIEW_WIDTH, OVERVIEW_HEIGHT,
@@ -188,5 +242,29 @@ fn sleep_unless_stopped(shared: &Shared, duration: Duration) {
     let until = Instant::now() + duration;
     while Instant::now() < until && !shared.stop.load(Ordering::Relaxed) {
         std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn effects_are_skipped_when_off_or_no_pass_is_active() {
+        let mut effects = EffectsState::default();
+        assert!(!should_process_effects(&effects));
+        effects.enabled = true;
+        assert!(!should_process_effects(&effects));
+        effects.settings = effects.settings.with_blur(true, 1);
+        assert!(should_process_effects(&effects));
+    }
+
+    #[test]
+    fn gpu_failure_turns_effects_off_and_records_the_reason() {
+        let mut effects = EffectsState { enabled: true, ..Default::default() };
+        let mut status = Ok("NVIDIA RTX".into());
+        disable_effects(&mut effects, &mut status, "Effects GPU failed: device lost".into());
+        assert!(!effects.enabled);
+        assert_eq!(status, Err("Effects GPU failed: device lost".into()));
     }
 }

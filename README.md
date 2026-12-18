@@ -205,6 +205,23 @@ Options (`cargo run --release -- --help`):
 - The status lines show the camera, the virtual camera (in red when it can't be opened;
   the app keeps retrying), and the frame rate.
 
+## Effects
+
+The side panel's **Effects** section enables GPU-only effects for the virtual-camera
+output. The GPU adapter is detected automatically: when it is unavailable, the switch
+is disabled and the displayed reason explains why. With **Effects off**, frames stay on
+the existing CPU crop/zoom/pan pipeline and no per-frame GPU effects work runs.
+
+When enabled, effects run in this order: **Pixelate** groups pixels into configurable
+blocks, **Blur** softens the output by a configurable pixel radius, **Black and white**
+mixes the image toward Rec. 709 grayscale, and **Tint** mixes it toward the selected
+color. Each effect has its own checkbox and controls; a disabled or no-op effect costs
+no GPU pass.
+
+Effects are applied after crop/fit and before YUYV conversion, so they are visible in
+the virtual camera and **Output** mode. **Editor** mode continues to show the raw
+camera frame for region editing.
+
 ## Theming
 
 The window follows the active omashu_os preset (`palette.conf`) and re-themes within a

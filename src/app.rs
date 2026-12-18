@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 use egui::{Color32, ColorImage, Pos2, Rect, Sense, Stroke, TextureHandle, TextureOptions, Vec2};
 use crate::crop_edit::{contains, handles, hit_handle, screen_to_source, source_to_screen, Handle};
-use crate::engine::{Engine, PreviewMode, OVERVIEW_HEIGHT, OVERVIEW_WIDTH};
+use crate::engine::{EffectsState, Engine, PreviewMode, OVERVIEW_HEIGHT, OVERVIEW_WIDTH};
 use crate::theme::{Palette, ThemeWatcher};
 use crate::viewport::{Region, MAX_ZOOM};
 
@@ -48,6 +48,52 @@ impl App {
     fn update_region(&self, change: impl FnOnce(&mut Region)) { change(&mut self.engine.shared.region.lock().unwrap()); }
     fn reset(&self) { self.update_region(Region::reset); }
     fn set_mode(&mut self, mode: PreviewMode) { self.mode = mode; *self.engine.shared.preview_mode.lock().unwrap() = mode; }
+    fn effects(&self) -> EffectsState { self.engine.shared.effects.lock().unwrap().clone() }
+    fn update_effects(&self, effects: EffectsState) { *self.engine.shared.effects.lock().unwrap() = effects; }
+
+    fn effects_controls(&self, ui: &mut egui::Ui) {
+        let mut effects = self.effects();
+        let before = effects.clone();
+        let status = self.engine.shared.status.lock().unwrap().clone();
+        let available = status.effects.is_ok();
+        ui.add_space(12.0);
+        ui.separator();
+        ui.heading("Effects");
+        let switch = ui.add_enabled(available, egui::Checkbox::new(&mut effects.enabled, "Effects on"));
+        match &status.effects {
+            Ok(adapter) => { ui.small(format!("GPU: {adapter}")); }
+            Err(reason) => {
+                switch.on_hover_text(reason);
+                ui.colored_label(self.palette.urgent, format!("Effects unavailable: {reason}"));
+            }
+        }
+        ui.add_enabled_ui(available && effects.enabled, |ui| {
+            ui.checkbox(&mut effects.settings.pixelate.enabled, "Pixelate");
+            ui.add_enabled_ui(effects.settings.pixelate.enabled, |ui| {
+                ui.add(egui::Slider::new(&mut effects.settings.pixelate.block_size, 1..=64).text("Block size"));
+            });
+            ui.checkbox(&mut effects.settings.blur.enabled, "Blur");
+            ui.add_enabled_ui(effects.settings.blur.enabled, |ui| {
+                ui.add(egui::Slider::new(&mut effects.settings.blur.radius, 0..=32).text("Radius (px)"));
+            });
+            ui.checkbox(&mut effects.settings.black_and_white.enabled, "Black and white");
+            ui.add_enabled_ui(effects.settings.black_and_white.enabled, |ui| {
+                ui.add(egui::Slider::new(&mut effects.settings.black_and_white.amount, 0.0..=1.0).text("Amount"));
+            });
+            ui.checkbox(&mut effects.settings.tint.enabled, "Tint");
+            ui.add_enabled_ui(effects.settings.tint.enabled, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label("Color");
+                    ui.color_edit_button_srgb(&mut effects.settings.tint.color);
+                });
+                ui.add(egui::Slider::new(&mut effects.settings.tint.strength, 0.0..=1.0).text("Strength"));
+            });
+        });
+        if self.mode == PreviewMode::Editor && effects.enabled {
+            ui.small("Effects are shown in Output mode.");
+        }
+        if effects != before { self.update_effects(effects); }
+    }
 
     fn controls(&mut self, ui: &mut egui::Ui) {
         ui.heading("Omashu Camera"); ui.add_space(8.0); ui.spacing_mut().slider_width = ui.available_width() - 64.0;
@@ -62,6 +108,7 @@ impl App {
         });
         ui.add_space(4.0); if ui.button("Reset").clicked() { region.reset(); }
         if region != before { self.update_region(|current| *current = region); }
+        self.effects_controls(ui);
         ui.add_space(12.0); ui.label("Source");
         if let Some(texture) = &self.overview {
             let width = ui.available_width(); let size = Vec2::new(width, width * OVERVIEW_HEIGHT as f32 / OVERVIEW_WIDTH as f32);
