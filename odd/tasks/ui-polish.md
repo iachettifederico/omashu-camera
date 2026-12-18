@@ -11,9 +11,14 @@ control and behavior.
 - S4 (design): the floating video toolbar gets larger buttons with more padding and rounded corners; Editor/Output is a two-segment control showing the active mode in the accent color; Mirror shows its on state in the accent color; Reset stays a plain button. It still fades when the pointer leaves the video.
 - S5: everything follows the omashu_os palette (bg, fg, surface, accent, border, urgent) and keeps reloading on theme switch; nothing overflows the panel (no slider `.text()` labels beside sliders; the panel scrolls when short); the preview never draws over the panel; all existing behavior and tests stay unchanged.
 
+- S6: "when I click on one of the sliders I should be able to move it point by point with the left and right arrows." Clicking (or dragging) a slider gives it keyboard focus; Left/Right arrows change it by one step: blur radius 1 px, pixelate block 1, tint strength 0.01, zoom 0.01, pan 0.005. Arrow keys must not also move anything else while a slider has focus.
+- S7: "B&W is an on and off". Black and white has no amount slider; enabled means full black and white (amount fixed at 1).
+- S8: "The reset button should just reset the view modifications and effects should have it's own reset". View Reset (side panel and video toolbar) restores only the region (zoom, pan, crop); it does not touch effects or Mirror. The Effects card gets a "Reset effects" button that restores every effect to its default parameters and turns each effect off, leaving the Effects master switch as it is.
+
 ## Tasks
 
 - T1 [S1-S5] Style scale + card layout + toggle switch widget + toolbar polish; pure helpers tested. Route: worker. Commit: 2b9cfa7
+- T3 [S6-S8] Slider keyboard stepping, B&W on/off, separate view and effects resets; tests first. Route: worker. Commit: pending
 - T2 [S1-S5] Verify: tests, clippy, screenshots of Editor and Output on workspace 6, user check. Route: inline. Commit: pending
 
 ## Log
@@ -22,3 +27,5 @@ control and behavior.
 - L2 (evidence): main monitor DP-1 is 3840x2160 at scale 1 (hyprctl monitors). The current panel is 260 px with egui default sizes. "excellent!" also confirms the effects-phase1 T4 behaviors (Editor effects overlay, Output grab panning).
 - L3 (evidence, T1): Added palette-backed scaled style (15.5 body/button, 20 heading, 13 small, 14 monospace; 32 px controls), 320 px card-based controls, palette toggle widget, and larger fading toolbar. `nix develop -c cargo test` passed (44 passed, 9 ignored); Commit pending.
 - L4 (parent verification): 2b9cfa7: 44 tests green, clippy clean; app relaunched on workspace 6. Screenshot not possible (workspace 6 was not on screen); visual check pending the user.
+- L5 (user): "better. One more thing, when I click on one of the sliders I should be able to move it point by point with the left and right arrows. \nB&W is an on and off\nThe reset button should just reset the view modifications and effects should have it's own reset"
+- L6 (decision): Mirror stays untouched by View Reset (a viewing preference, not an output modification); Reset effects leaves the master switch alone. Revisit if the user objects.
