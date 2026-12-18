@@ -18,7 +18,7 @@ control and behavior.
 ## Tasks
 
 - T1 [S1-S5] Style scale + card layout + toggle switch widget + toolbar polish; pure helpers tested. Route: worker. Commit: 2b9cfa7
-- T3 [S6-S8] Slider keyboard stepping, B&W on/off, separate view and effects resets; tests first. Route: worker. Commit: pending
+- T3 [S6-S8] Slider keyboard stepping, B&W on/off, separate view and effects resets; tests first. Route: worker. Commit: 09c4c03
 - T2 [S1-S5] Verify: tests, clippy, screenshots of Editor and Output on workspace 6, user check. Route: inline. Commit: pending
 
 ## Log
@@ -30,3 +30,4 @@ control and behavior.
 - L5 (user): "better. One more thing, when I click on one of the sliders I should be able to move it point by point with the left and right arrows. \nB&W is an on and off\nThe reset button should just reset the view modifications and effects should have it's own reset"
 - L6 (decision): Mirror stays untouched by View Reset (a viewing preference, not an output modification); Reset effects leaves the master switch alone. Revisit if the user objects.
 - L7 (evidence, T3): Added focused slider arrow-key stepping with accent focus rings; changed B&W to an on/off full-strength effect; split View Reset from Reset effects (which preserves the master switch). Rewrote B&W settings and GPU tests for the toggle rule. `nix develop -c cargo test` passed (48 passed, 7 ignored; 2 hardware ignored); release GPU tests passed (7); clippy clean; release build passed. Commit pending.
+- L8 (parent verification): 09c4c03: 48 tests + 7 GPU tests green, clippy clean; relaunched on workspace 6; manual check pending the user.
