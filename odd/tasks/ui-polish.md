@@ -13,7 +13,7 @@ control and behavior.
 
 ## Tasks
 
-- T1 [S1-S5] Style scale + card layout + toggle switch widget + toolbar polish; pure helpers tested. Route: worker. Commit: pending
+- T1 [S1-S5] Style scale + card layout + toggle switch widget + toolbar polish; pure helpers tested. Route: worker. Commit: 2b9cfa7
 - T2 [S1-S5] Verify: tests, clippy, screenshots of Editor and Output on workspace 6, user check. Route: inline. Commit: pending
 
 ## Log
@@ -21,3 +21,4 @@ control and behavior.
 - L1 (user): "excellent!\n\nnow I'd like you to make the controls better, I see it too small, make them a bit bigger and prettier"
 - L2 (evidence): main monitor DP-1 is 3840x2160 at scale 1 (hyprctl monitors). The current panel is 260 px with egui default sizes. "excellent!" also confirms the effects-phase1 T4 behaviors (Editor effects overlay, Output grab panning).
 - L3 (evidence, T1): Added palette-backed scaled style (15.5 body/button, 20 heading, 13 small, 14 monospace; 32 px controls), 320 px card-based controls, palette toggle widget, and larger fading toolbar. `nix develop -c cargo test` passed (44 passed, 9 ignored); Commit pending.
+- L4 (parent verification): 2b9cfa7: 44 tests green, clippy clean; app relaunched on workspace 6. Screenshot not possible (workspace 6 was not on screen); visual check pending the user.
