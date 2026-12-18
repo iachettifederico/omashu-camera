@@ -1,0 +1,22 @@
+# UI polish: bigger, prettier controls
+
+Make the side panel and the on-video toolbar larger and more polished, keeping every existing
+control and behavior.
+
+## Specs
+
+- S1: "now I'd like you to make the controls better, I see it too small, make them a bit bigger and prettier".
+- S2 (design, derived from S1): larger type and hit targets: body text about 15-16 pt, section headings about 18-20 pt, small/status text about 13 pt; buttons, sliders and toggles about 28-32 px tall with comfortable padding; the side panel widens from 260 px to about 320 px. Context: the main monitor is 3840x2160 at scale 1, which is why the current egui defaults look tiny.
+- S3 (design): the side panel is organized in rounded cards (palette `surface` fill, ~10 px corner radius, ~12 px inner margin, spacing between cards): View (zoom, pan, Reset), Effects (master switch with GPU line, then one sub-block per effect with its toggle and controls), Source (overview), Status (camera, virtual camera, fps, theme). Section titles use the heading size. On/off controls (Effects master switch, per-effect enables, Mirror) are drawn as toggle switches (pill shape, accent when on) instead of checkboxes. Slider value boxes have a fixed width so rows line up.
+- S4 (design): the floating video toolbar gets larger buttons with more padding and rounded corners; Editor/Output is a two-segment control showing the active mode in the accent color; Mirror shows its on state in the accent color; Reset stays a plain button. It still fades when the pointer leaves the video.
+- S5: everything follows the omashu_os palette (bg, fg, surface, accent, border, urgent) and keeps reloading on theme switch; nothing overflows the panel (no slider `.text()` labels beside sliders; the panel scrolls when short); the preview never draws over the panel; all existing behavior and tests stay unchanged.
+
+## Tasks
+
+- T1 [S1-S5] Style scale + card layout + toggle switch widget + toolbar polish; pure helpers tested. Route: worker. Commit: pending
+- T2 [S1-S5] Verify: tests, clippy, screenshots of Editor and Output on workspace 6, user check. Route: inline. Commit: pending
+
+## Log
+
+- L1 (user): "excellent!\n\nnow I'd like you to make the controls better, I see it too small, make them a bit bigger and prettier"
+- L2 (evidence): main monitor DP-1 is 3840x2160 at scale 1 (hyprctl monitors). The current panel is 260 px with egui default sizes. "excellent!" also confirms the effects-phase1 T4 behaviors (Editor effects overlay, Output grab panning).
