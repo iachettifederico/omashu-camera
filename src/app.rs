@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 use egui::{Color32, ColorImage, Pos2, Rect, Sense, Stroke, TextureHandle, TextureOptions, Vec2};
-use crate::crop_edit::{contains, handles, hit_handle, screen_to_source, source_to_screen, Handle};
+use crate::crop_edit::{contains, grab_pan, handles, hit_handle, output_content_uv, screen_to_source, source_to_screen, Handle};
 use crate::engine::{EffectsState, Engine, PreviewMode, OVERVIEW_HEIGHT, OVERVIEW_WIDTH};
 use crate::theme::{Palette, ThemeWatcher};
 use crate::viewport::{Region, MAX_ZOOM};
@@ -22,15 +22,15 @@ fn grab_tolerance(rect: Rect) -> [f32; 2] {
 enum RegionDrag { Move { start: [f32; 2], region: Region }, Resize { handle: Handle, region: Region } }
 
 pub struct App {
-    engine: Engine, preview: Option<TextureHandle>, overview: Option<TextureHandle>,
+    engine: Engine, preview: Option<TextureHandle>, effected_preview: Option<TextureHandle>, overview: Option<TextureHandle>,
     theme: Option<ThemeWatcher>, palette: Palette, last_theme_poll: Instant,
     mode: PreviewMode, mirrored: bool, region_drag: Option<RegionDrag>, toolbar_until: Instant,
-    source_size: [u32; 2],
+    source_size: [u32; 2], output_size: [u32; 2], has_effected_preview: bool,
 }
 
 impl App {
     pub fn new(ctx: &egui::Context, engine: Engine, theme: Option<ThemeWatcher>) -> Self {
-        let mut app = Self { engine, preview: None, overview: None, theme, palette: Palette::default(), last_theme_poll: Instant::now(), mode: PreviewMode::Editor, mirrored: false, region_drag: None, toolbar_until: Instant::now(), source_size: [1, 1] };
+        let mut app = Self { engine, preview: None, effected_preview: None, overview: None, theme, palette: Palette::default(), last_theme_poll: Instant::now(), mode: PreviewMode::Editor, mirrored: false, region_drag: None, toolbar_until: Instant::now(), source_size: [1, 1], output_size: [1, 1], has_effected_preview: false };
         app.apply_theme(ctx, true); app
     }
     fn apply_theme(&mut self, ctx: &egui::Context, force: bool) {
@@ -41,7 +41,12 @@ impl App {
     fn upload_frame(&mut self, ctx: &egui::Context) {
         let Some(frame) = self.engine.shared.frame.lock().unwrap().take() else { return };
         self.source_size = [frame.source_width, frame.source_height];
+        self.output_size = [frame.output_width, frame.output_height];
+        self.has_effected_preview = frame.effected_output.is_some();
         set_texture(ctx, &mut self.preview, "preview", ColorImage::from_rgb([frame.width as usize, frame.height as usize], &frame.preview));
+        if let Some(output) = frame.effected_output {
+            set_texture(ctx, &mut self.effected_preview, "effected_preview", ColorImage::from_rgb([frame.output_width as usize, frame.output_height as usize], &output));
+        }
         set_texture(ctx, &mut self.overview, "overview", ColorImage::from_rgb([OVERVIEW_WIDTH as usize, OVERVIEW_HEIGHT as usize], &frame.overview));
     }
     fn region(&self) -> Region { *self.engine.shared.region.lock().unwrap() }
@@ -89,9 +94,6 @@ impl App {
                 ui.label("Strength"); ui.add(egui::Slider::new(&mut effects.settings.tint.strength, 0.0..=1.0));
             });
         });
-        if self.mode == PreviewMode::Editor && effects.enabled {
-            ui.small("Effects are shown in Output mode.");
-        }
         if effects != before { self.update_effects(effects); }
     }
 
@@ -154,9 +156,9 @@ impl App {
     }
     fn navigate_output(&mut self, response: &egui::Response, rect: Rect) {
         let region = self.region(); let content = output_content_rect(rect, region, self.source_size);
-        let pointer = response.interact_pointer_pos().map(|point| screen_point_to_source(content, point, region, self.mirrored));
+        let pointer = response.interact_pointer_pos().map(|point| normalized_point(content, point));
         if response.drag_started() && let Some(start) = pointer { self.region_drag = Some(RegionDrag::Move { start, region }); }
-        if response.dragged() && let (Some(RegionDrag::Move { start, region }), Some(point)) = (self.region_drag, pointer) { self.update_region(|current| *current = region.moved([point[0] - start[0], point[1] - start[1]])); }
+        if response.dragged() && let (Some(RegionDrag::Move { start, region }), Some(point)) = (self.region_drag, pointer) { self.update_region(|current| *current = grab_pan(region, start, point, self.mirrored)); }
         if response.drag_stopped() { self.region_drag = None; }
         if response.double_clicked() { self.reset(); }
         if response.hovered() { self.zoom_response(response, region, |region, point| output_anchor(rect, region, self.source_size, point, self.mirrored)); if response.dragged() { response.ctx.set_cursor_icon(egui::CursorIcon::Grabbing); } else { response.ctx.set_cursor_icon(egui::CursorIcon::Grab); } }
@@ -179,6 +181,11 @@ impl App {
     }
     fn paint_region_overlay(&self, ui: &egui::Ui, rect: Rect, region: Region) {
         let selected = normalized_rect(rect, region, self.mirrored); let shade = Color32::from_black_alpha(150); let painter = ui.painter();
+        if self.has_effected_preview && let Some(effect) = &self.effected_preview {
+            let [[min_x, min_y], [max_x, max_y]] = output_content_uv(region, self.source_size, self.output_size);
+            let uv = if self.mirrored { Rect::from_min_max(Pos2::new(max_x, min_y), Pos2::new(min_x, max_y)) } else { Rect::from_min_max(Pos2::new(min_x, min_y), Pos2::new(max_x, max_y)) };
+            painter.image(effect.id(), selected, uv, Color32::WHITE);
+        }
         painter.rect_filled(Rect::from_min_max(rect.min, Pos2::new(rect.max.x, selected.min.y)), 0.0, shade); painter.rect_filled(Rect::from_min_max(Pos2::new(rect.min.x, selected.max.y), rect.max), 0.0, shade);
         painter.rect_filled(Rect::from_min_max(Pos2::new(rect.min.x, selected.min.y), Pos2::new(selected.min.x, selected.max.y)), 0.0, shade); painter.rect_filled(Rect::from_min_max(Pos2::new(selected.max.x, selected.min.y), Pos2::new(rect.max.x, selected.max.y)), 0.0, shade);
         painter.rect_stroke(selected, 0.0, Stroke::new(2.0, self.palette.accent), egui::StrokeKind::Inside);

@@ -75,6 +75,36 @@ pub fn source_to_screen(source: [f32; 2], visible: Region, mirrored: bool) -> [f
     [if mirrored { 1.0 - x } else { x }, (source[1] - visible.y) / visible.height]
 }
 
+/// Pans an Output-mode region so the source point grabbed at `start` remains at `current`.
+/// Both points are normalized within the letterbox-free output content rectangle.
+pub fn grab_pan(region: Region, start: [f32; 2], current: [f32; 2], mirrored: bool) -> Region {
+    let grabbed = screen_to_source(start, region, mirrored);
+    let current_source = screen_to_source(current, Region::full(), mirrored);
+    Region::new(
+        grabbed[0] - current_source[0] * region.width,
+        grabbed[1] - current_source[1] * region.height,
+        region.width,
+        region.height,
+    )
+}
+
+/// Returns the min/max UVs occupied by crop_fit's image content, excluding its black bars.
+/// `source_size` and `output_size` are pixel dimensions, so this uses crop_fit's exact
+/// integer crop geometry rather than an idealized normalized aspect ratio.
+pub fn output_content_uv(region: Region, source_size: [u32; 2], output_size: [u32; 2]) -> [[f32; 2]; 2] {
+    let crop = region.source_rect(source_size[0], source_size[1]);
+    let [output_width, output_height] = output_size;
+    if output_width == 0 || output_height == 0 || crop.width * output_height > crop.height * output_width {
+        let content_height = crop.height * output_width / crop.width;
+        let inset = (output_height - content_height) as f32 / output_height.max(1) as f32 / 2.0;
+        [[0.0, inset], [1.0, 1.0 - inset]]
+    } else {
+        let content_width = crop.width * output_height / crop.height;
+        let inset = (output_width - content_width) as f32 / output_width.max(1) as f32 / 2.0;
+        [[inset, 0.0], [1.0 - inset, 1.0]]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -172,5 +202,40 @@ mod tests {
         let mirrored_delta = screen_to_source(end, Region::full(), true)[0] - screen_to_source(start, Region::full(), true)[0];
         assert!(approx(normal_delta, 0.2) && approx(mirrored_delta, -0.2));
         assert!(approx(region.moved([mirrored_delta, 0.0]).x, 0.0));
+    }
+
+    #[test]
+    fn grab_pan_keeps_the_grabbed_source_point_under_the_pointer() {
+        let region = Region::new(0.2, 0.3, 0.4, 0.2);
+        let start = [0.25, 0.75];
+        let current = [0.5, 0.5];
+        let grabbed = screen_to_source(start, region, false);
+        let moved = grab_pan(region, start, current, false);
+        assert!(approx(moved.x, 0.1) && approx(moved.y, 0.35));
+        assert!(moved.x < region.x, "grab-pan moves opposite to the legacy editor-style drag");
+        assert!(source_to_screen(grabbed, moved, false).iter().zip(current).all(|(a, b)| approx(*a, b)));
+    }
+
+    #[test]
+    fn mirrored_grab_pan_keeps_the_grabbed_source_point_under_the_pointer() {
+        let region = Region::new(0.2, 0.3, 0.4, 0.2);
+        let start = [0.25, 0.75];
+        let current = [0.5, 0.5];
+        let grabbed = screen_to_source(start, region, true);
+        let moved = grab_pan(region, start, current, true);
+        assert!(approx(moved.x, 0.3) && approx(moved.y, 0.35));
+        assert!(source_to_screen(grabbed, moved, true).iter().zip(current).all(|(a, b)| approx(*a, b)));
+    }
+
+    #[test]
+    fn grab_pan_clamps_at_frame_edges() {
+        let region = Region::new(0.2, 0.3, 0.4, 0.2);
+        assert_eq!(grab_pan(region, [0.5, 0.5], [1.0, 0.0], false), Region::new(0.0, 0.4, 0.4, 0.2));
+    }
+
+    #[test]
+    fn output_content_uv_excludes_crop_fit_bars_for_a_non_widescreen_region() {
+        let uv = output_content_uv(Region::new(0.0, 0.0, 0.5, 1.0), [1920, 1080], [1280, 720]);
+        assert_eq!(uv, [[0.25, 0.0], [0.75, 1.0]]);
     }
 }

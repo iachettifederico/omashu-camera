@@ -198,7 +198,8 @@ Options (`cargo run --release -- --help`):
 - Move the pointer over the video to reveal the floating toolbar. Use it to switch between
   **Editor** and **Output** (the exact letterboxed virtual-camera frame), toggle **Mirror**,
   and **Reset**. Mirror flips only this in-app preview; it never changes the virtual camera.
-  In Output mode, drag to pan and scroll to zoom toward the pointer; black bars are mapped
+  In Output mode, drag to grab-pan: the source point under the pointer moves with it until the
+  output region reaches a frame edge. Scroll to zoom toward the pointer; black bars are mapped
   correctly to the output region.
 - The side panel retains zoom and pan sliders, **Reset**, **Reload theme**, and a source
   thumbnail that outlines the single output region.
@@ -219,8 +220,9 @@ color. Each effect has its own checkbox and controls; a disabled or no-op effect
 no GPU pass.
 
 Effects are applied after crop/fit and before YUYV conversion, so they are visible in
-the virtual camera and **Output** mode. **Editor** mode continues to show the raw
-camera frame for region editing.
+the virtual camera and **Output** mode. In **Editor** mode, the selected output region shows
+the effected output content (without its letterbox bars), while the area outside it remains
+the raw camera frame under the editing cover.
 
 ## Theming
 

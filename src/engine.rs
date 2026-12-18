@@ -54,13 +54,18 @@ fn disable_effects(effects: &mut EffectsState, status: &mut Result<String, Strin
 }
 
 /// One frame for the GUI. `preview` is full resolution in editor mode and the
-/// letterboxed virtual-camera output in output mode.
+/// letterboxed virtual-camera output in output mode. Editor frames include `effected_output`
+/// only while a non-noop effect was applied, so the selected region can show the same pixels
+/// sent to the virtual camera without a second effects pass.
 pub struct Frame {
     pub preview: Vec<u8>,
+    pub effected_output: Option<Vec<u8>>,
     /// The whole camera frame, `OVERVIEW_WIDTH` x `OVERVIEW_HEIGHT`, RGB24.
     pub overview: Vec<u8>,
     pub width: u32,
     pub height: u32,
+    pub output_width: u32,
+    pub output_height: u32,
     pub source_width: u32,
     pub source_height: u32,
 }
@@ -178,9 +183,13 @@ fn stream(
         // The virtual camera always needs this output; only the selected preview is retained.
         let mut processed = crop_fit_rgb(&rgb.data, rgb.width, rgb.height, rect, config.width, config.height);
         let effects_state = shared.effects.lock().unwrap().clone();
+        let mut effects_applied = false;
         if should_process_effects(&effects_state) && let Some(effects) = gpu_effects.as_mut() {
             match effects.process(&processed, config.width, config.height, &effects_state.settings) {
-                Ok(output) => processed = output,
+                Ok(output) => {
+                    processed = output;
+                    effects_applied = true;
+                }
                 Err(error) => {
                     let reason = error.reason;
                     let mut state = shared.effects.lock().unwrap();
@@ -225,12 +234,15 @@ fn stream(
         }
 
         let mode = *shared.preview_mode.lock().unwrap();
+        let effected_output = (mode == PreviewMode::Editor && effects_applied).then(|| processed.clone());
         let (preview, width, height) = match mode {
             PreviewMode::Editor => (rgb.data, rgb.width, rgb.height),
             PreviewMode::Output => (processed, config.width, config.height),
         };
         *shared.frame.lock().unwrap() = Some(Frame {
-            preview, overview, width, height, source_width: rgb.width, source_height: rgb.height,
+            preview, effected_output, overview, width, height,
+            output_width: config.width, output_height: config.height,
+            source_width: rgb.width, source_height: rgb.height,
         });
         on_frame();
         true
